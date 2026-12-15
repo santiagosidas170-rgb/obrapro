@@ -73,7 +73,7 @@ async function totalPresupuestoProyecto(p) {
   if (!partidas.length) return { total: null, costoDirecto: 0 };
   const pr = Object.assign({ indirectos: 0, utilidad: 0, aplicarIva: false, iva: 16 }, p.presupuesto || {});
   const t = calcularPresupuesto(partidas, { indirectos: pr.indirectos || 0, utilidad: pr.utilidad || 0, aplicarIva: pr.aplicarIva, iva: pr.iva || 0 });
-  return { total: t.total, costoDirecto: t.directo, conIva: !!pr.aplicarIva };
+  return { total: t.total, costoDirecto: t.directo, conIva: !!pr.aplicarIva, iva: pr.aplicarIva ? (Number(pr.iva) || 0) : 0 };
 }
 
 const textoDe = (lista, k) => etiqueta(lista, k);
@@ -88,7 +88,7 @@ async function pestanaObra(p) {
   const pagos = mov.filter(m => m.tipo === 'pago').sort(ord);
   const gastos = mov.filter(m => m.tipo === 'gasto').sort(ord);
   const bitacora = mov.filter(m => m.tipo === 'bitacora').sort(ord);
-  const r = resumenObra({ total: tp.total, costoDirecto: tp.costoDirecto, pagos, gastos });
+  const r = resumenObra({ total: tp.total, costoDirecto: tp.costoDirecto, pagos, gastos, iva: tp.iva || 0 });
   const signo = c => (c < 0 ? '−' : '') + formatoPesos(Math.abs(c));
 
   const filaMov = m => m.tipo === 'pago'
@@ -114,10 +114,13 @@ async function pestanaObra(p) {
           <div><dt>Cobrado</dt><dd class="ok">${formatoPesos(r.cobrado)}</dd></div>
           ${r.porCobrar != null ? `<div><dt>${r.porCobrar < 0 ? 'Cobrado de más' : 'Por cobrar'}</dt><dd>${formatoPesos(Math.abs(r.porCobrar))}</dd></div>` : ''}
           <div><dt>Gastado</dt><dd>${formatoPesos(r.gastado)}</dd></div>
-          ${r.diferenciaCosto != null ? `<div><dt>Costo directo presupuestado</dt><dd>${formatoPesos(tp.costoDirecto)}</dd></div>
-            <div><dt>${r.diferenciaCosto >= 0 ? 'Has gastado menos que lo presupuestado' : 'Has gastado más que lo presupuestado'}</dt><dd class="${r.diferenciaCosto >= 0 ? 'ok' : 'mal'}">${formatoPesos(Math.abs(r.diferenciaCosto))}</dd></div>` : ''}
-          <div class="total"><dt>Utilidad a la fecha (cobrado − gastado)</dt><dd class="${r.utilidadReal >= 0 ? 'ok' : 'mal'}">${signo(r.utilidadReal)}</dd></div>
+          ${tp.total != null && tp.costoDirecto ? `<div><dt>Costo directo presupuestado</dt><dd>${formatoPesos(tp.costoDirecto)}</dd></div>` : ''}
+          ${r.diferenciaCosto != null ? `<div><dt>${r.diferenciaCosto >= 0 ? 'Llevas gastado menos que el costo presupuestado' : 'Ya gastaste más que el costo presupuestado'}</dt><dd class="${r.diferenciaCosto >= 0 ? 'ok' : 'mal'}">${formatoPesos(Math.abs(r.diferenciaCosto))}</dd></div>` : ''}
+          ${r.ivaCobrado ? `<div><dt>IVA incluido en lo cobrado (es del SAT, no es ganancia)</dt><dd>${formatoPesos(r.ivaCobrado)}</dd></div>` : ''}
+          ${r.pagoDeMas ? `<div><dt>Pagado de más por el cliente (se le debe)</dt><dd class="mal">${formatoPesos(r.pagoDeMas)}</dd></div>` : ''}
+          <div class="total"><dt>Utilidad a la fecha (${r.ivaCobrado || r.pagoDeMas ? 'cobrado sin IVA ni pagos de más − gastado' : 'cobrado − gastado'})</dt><dd class="${r.utilidadReal >= 0 ? 'ok' : 'mal'}">${signo(r.utilidadReal)}</dd></div>
         </dl>
+        ${r.pagoDeMas ? `<p class="warn" id="ob-aviso-demas">El cliente ya pagó ${formatoPesos(r.pagoDeMas)} más que el presupuesto. Revisa si falta agregar un concepto o si hay que devolverle ese dinero.</p>` : ''}
         ${r.avanceCobro != null ? `<div class="barra" role="img" aria-label="Cobrado ${r.avanceCobro} por ciento del presupuesto"><span style="width:${r.avanceCobro}%"></span></div>
           <p class="small muted">Cobrado: ${String(r.avanceCobro).replace(/\.0+$/, '')} % del presupuesto.</p>` : ''}
         <p class="small muted">Estos datos son solo para ti: no aparecen en el reporte, salvo el estado de pagos si lo eliges.</p>
@@ -193,6 +196,13 @@ async function pestanaObra(p) {
       if (!(await confirmar(esPago ? 'Eliminar pago' : 'Eliminar gasto', `Se borrará ${formatoPesos(existente.monto)} del ${fecha(existente.fecha)}. Esto cambia el resumen.`))) return;
       await dbBorrar('seguimiento', existente.id); p.actualizado = ahora(); await dbGuardar('proyectos', p);
       aviso('Eliminado.'); return refrescar();
+    }
+    if (esPago && tp.total != null) {
+      const otros = pagos.filter(x => !existente || x.id !== existente.id).reduce((a, x) => a + (Number.isInteger(x.monto) ? x.monto : 0), 0);
+      const demas = otros + v.monto - tp.total;
+      if (demas > 0 && !(await confirmar('El pago pasa del presupuesto',
+        `Con este pago el cliente habrá pagado ${formatoPesos(otros + v.monto)}, y el presupuesto es de ${formatoPesos(tp.total)}. Quedan ${formatoPesos(demas)} de más. ¿Guardarlo así?`,
+        'Guardar de todos modos', false))) return;
     }
     const m = Object.assign(existente || { id: nuevoId(), proyectoId: p.id, tipo, creado: ahora() }, v, { actualizado: ahora() });
     await guardarMov(m); aviso(existente ? 'Cambios guardados.' : (esPago ? 'Pago registrado.' : 'Gasto registrado.')); refrescar();

@@ -21,15 +21,7 @@ function datosContrato(p) {
   return c;
 }
 
-/* Importes por concepto para el cliente: el costo directo ya con indirectos y utilidad repartidos,
-   para no enseñar cuánto es costo y cuánto utilidad. La suma coincide exacta con el subtotal. */
-function importesCliente(partidas, pr) {
-  const t = calcularPresupuesto(partidas, { indirectos: pr.indirectos || 0, utilidad: pr.utilidad || 0, aplicarIva: pr.aplicarIva, iva: pr.iva || 0 });
-  const subs = partidas.map(pt => calcularPartida(pt).subtotal);
-  let imp = subs.map(s => t.directo > 0 ? Math.round(s * t.subtotal / t.directo) : 0);
-  if (imp.length && t.directo > 0) imp[imp.length - 1] += t.subtotal - imp.reduce((a, b) => a + b, 0);
-  return { t, imp };
-}
+/* importesCliente(partidas, pr) vive en calc.js: también lo usa el reporte. */
 
 function pieYNombre(H, p, titulo) {
   H.paginas.forEach((cv, i) => {

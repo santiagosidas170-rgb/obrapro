@@ -99,7 +99,7 @@ const SKIP = () => { try { sessionStorage.setItem('obrapro-splash', '1'); } catc
   r = await texto('#ob-resumen');
   check('E. Cobrado $1,500.00 y por cobrar $1,250.00', r.includes('Cobrado$1,500.00') && r.includes('Por cobrar$1,250.00'), r);
   check('E. Gastado $900.00 y costo directo presupuestado $2,500.00', r.includes('Gastado$900.00') && r.includes('Costo directo presupuestado$2,500.00'), r);
-  check('E. Has gastado menos que lo presupuestado: $1,600.00', r.includes('Has gastado menos que lo presupuestado$1,600.00'), r);
+  check('E. Llevas gastado menos que el costo presupuestado: $1,600.00', r.includes('Llevas gastado menos que el costo presupuestado$1,600.00'), r);
   check('E. Utilidad a la fecha $600.00', r.includes('(cobrado − gastado)$600.00'), r);
   check('E. Barra de avance de cobro (54.55 %)', r.includes('54.55 % del presupuesto'), r);
   await page.screenshot({ path: SALIDA + '/o-1-obra.png', fullPage: true });
@@ -107,8 +107,15 @@ const SKIP = () => { try { sessionStorage.setItem('obrapro-splash', '1'); } catc
   /* editar y eliminar */
   await page.click('#ob-pagos .fila-mov >> nth=1'); await page.waitForSelector('dialog.dlg-form[open]');
   check('E. Al tocar un pago se abre para editar con sus valores', (await page.inputValue('#fm-monto')) === '1000.50' || (await page.inputValue('#fm-monto')) === '499.50');
-  await page.fill('#fm-monto', '1750'); await page.click('dialog.dlg-form button[value=ok]'); await wait(500);
-  check('E. Editar un pago actualiza el resumen', (await texto('#ob-resumen')).includes('Cobrado$2,750.50') || (await texto('#ob-resumen')).includes('Cobrado$2,249.50'), await texto('#ob-resumen'));
+  await page.fill('#fm-monto', '1700'); await page.click('dialog.dlg-form button[value=ok]'); await wait(500);
+  check('E. Editar un pago actualiza el resumen', (await texto('#ob-resumen')).includes('Cobrado$2,700.50') || (await texto('#ob-resumen')).includes('Cobrado$2,199.50'), await texto('#ob-resumen'));
+  /* un pago que pasa del presupuesto pide confirmar; si se cancela, no se guarda */
+  const antesDemas = (await db('seguimiento', "o.tipo==='pago'")).length;
+  await page.click('#ob-nuevo-pago'); await page.waitForSelector('dialog.dlg-form[open]');
+  await page.fill('#fm-monto', '5000'); await page.click('dialog.dlg-form button[value=ok]'); await page.waitForSelector('#dlg[open]');
+  check('E. Pago de más: avisa antes de guardar', (await texto('#dlg-msg')).includes('de más'), await texto('#dlg-msg'));
+  await page.click('#dlg button[value=cancel]'); await wait(400);
+  check('E. Pago de más cancelado: no se guarda', (await db('seguimiento', "o.tipo==='pago'")).length === antesDemas);
   await page.click('#ob-gastos .fila-mov >> nth=0'); await page.waitForSelector('dialog.dlg-form[open]');
   await page.click('dialog.dlg-form [data-eliminar]'); await page.waitForSelector('#dlg[open]');
   check('E. Eliminar un gasto pide confirmar', (await texto('#dlg-msg')).includes('Esto cambia el resumen'));

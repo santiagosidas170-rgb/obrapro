@@ -120,8 +120,10 @@ const SKIP = () => { try { sessionStorage.setItem('obrapro-splash', '1'); } catc
   check('C. La foto con medidas se dibuja con la medida encima', dif);
   check('C. Presupuesto solo del Sala + concepto general (sin Baño)', h.includes('Pintura sala') && h.includes('Limpieza general') && !h.includes('Azulejo baño'));
   // Sala: 10*(100+50)=1500.00 ; Limpieza 1000.00 ; directo 2500 ; indirectos 10% 250 ; total 2750
-  check('C. Costo directo $2,500.00', h.includes('Costo directo $1,500.00 $1,000.00 $2,500.00') || h.includes('$2,500.00'));
-  check('C. Indirectos 10 % = $250.00 y total sin IVA = $2,750.00', h.includes('Indirectos (10 %)$250.00') && h.includes('Total sin IVA (MXN)$2,750.00'));
+  // Para el cliente: importe por concepto con indirectos repartidos (1,650 + 1,100), sin costos ni indirectos
+  check('C. Importes al cliente: Pintura $1,650.00 y Limpieza $1,100.00', h.includes('$1,650.00') && h.includes('$1,100.00') && h.includes('Importe'));
+  check('C. NO enseña costo directo, material, mano de obra, indirectos ni utilidad', !/Costo directo|Mano de obra|Materiales|Indirectos|Utilidad/.test(h), h);
+  check('C. Subtotal y total sin IVA = $2,750.00', h.includes('Subtotal$2,750.00') && h.includes('Total sin IVA (MXN)$2,750.00'));
   check('C. Avisa que el presupuesto es solo de los espacios incluidos', h.includes('Incluye solo los espacios de este reporte: Sala'));
   check('C. Marca la cantidad estimada con asterisco y aviso', h.includes('10.00 m² *') && h.includes('Cantidad estimada'));
   check('C. Vigencia, notas y condiciones', h.includes('15 días') && h.includes('Incluye limpieza.') && h.includes('50% de anticipo.'));

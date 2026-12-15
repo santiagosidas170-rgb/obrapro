@@ -47,7 +47,7 @@ function validarMedida(texto, etiqueta, obligatoria) {
    Devuelve valores en metros (sin redondear) y avisos. */
 function calcularEspacio(e) {
   const u = e.unidad || 'm';
-  const res = { superficie: null, perimetro: null, muros: null, aviso: null };
+  const res = { superficie: null, perimetro: null, muros: null, murosBrutos: null, descuentoMuros: 0, aviso: null };
   const altura = aMetros(e.altura, u);
 
   if (e.forma === 'irregular') {
@@ -72,8 +72,40 @@ function calcularEspacio(e) {
       res.perimetro = 2 * (largo + ancho);
     }
   }
-  if (res.perimetro > 0 && altura > 0) res.muros = res.perimetro * altura;
+  if (res.perimetro > 0 && altura > 0) {
+    res.murosBrutos = res.perimetro * altura;
+    res.descuentoMuros = descuentoAberturas(e.aberturas, u);
+    if (res.descuentoMuros > res.murosBrutos) {
+      res.aviso = 'Las puertas y ventanas suman más que los muros. Revisa sus medidas.';
+      res.muros = 0;
+    } else {
+      res.muros = res.murosBrutos - res.descuentoMuros;
+    }
+  }
   return res;
+}
+
+/* Puertas, ventanas y otros huecos que se descuentan de los muros.
+   aberturas: [{ ancho, alto, cantidad }] en la unidad del espacio. Devuelve m². */
+function descuentoAberturas(aberturas, unidad) {
+  let total = 0;
+  for (const a of aberturas || []) {
+    const n = a && a.cantidad > 0 ? Math.floor(a.cantidad) : 1;
+    if (a && a.ancho > 0 && a.alto > 0) total += n * aMetros(a.ancho, unidad) * aMetros(a.alto, unidad);
+  }
+  return total;
+}
+
+/* Cambia la unidad de un espacio convirtiendo todas sus medidas, para que 4 m pasen a 400 cm
+   y no a 4 cm. Devuelve un objeto nuevo; no cambia el original. */
+function convertirUnidadEspacio(e, nueva) {
+  const de = UNIDADES[e.unidad || 'm'] || UNIDADES.m, a = UNIDADES[nueva] || UNIDADES.m;
+  const conv = v => (v == null || !isFinite(v) || v === '') ? v : Number((v * de.factor / a.factor).toFixed(4));
+  const r = Object.assign({}, e, { unidad: nueva });
+  for (const k of ['largo', 'ancho', 'altura', 'perimetroManual']) if (k in e) r[k] = conv(e[k]);
+  if (Array.isArray(e.tramos)) r.tramos = e.tramos.map(t => Object.assign({}, t, { largo: conv(t.largo), ancho: conv(t.ancho) }));
+  if (Array.isArray(e.aberturas)) r.aberturas = e.aberturas.map(t => Object.assign({}, t, { ancho: conv(t.ancho), alto: conv(t.alto) }));
+  return r;
 }
 
 /* Superficie de un tramo en m². */
@@ -196,19 +228,38 @@ function listasObra(partidas) {
 }
 
 /* ---------- Seguimiento de obra (Etapa 9) ----------
-   Todo en centavos enteros. "total" es el total del presupuesto (null si no hay). */
-function resumenObra({ total = null, costoDirecto = 0, pagos = [], gastos = [] } = {}) {
+   Todo en centavos enteros. "total" es el total del presupuesto (null si no hay).
+   "iva" es el % de IVA incluido en el total (0 si el presupuesto no lleva IVA).
+   La utilidad a la fecha no cuenta como ganancia ni el IVA cobrado (es del SAT)
+   ni lo que el cliente pagó de más (se le debe). */
+function resumenObra({ total = null, costoDirecto = 0, pagos = [], gastos = [], iva = 0 } = {}) {
   const suma = l => l.reduce((a, x) => a + (Number.isInteger(x.monto) ? x.monto : 0), 0);
   const cobrado = suma(pagos), gastado = suma(gastos);
   const porCategoria = {};
   for (const g of gastos) if (Number.isInteger(g.monto)) porCategoria[g.categoria || 'otro'] = (porCategoria[g.categoria || 'otro'] || 0) + g.monto;
+  const pagoDeMas = total == null ? 0 : Math.max(0, cobrado - total);
+  const cobradoValido = cobrado - pagoDeMas;
+  const pctIva = Number(iva) > 0 ? Number(iva) : 0;
+  const ivaCobrado = pctIva ? centavos(cobradoValido * pctIva / (100 + pctIva)) : 0;
+  const cobradoSinIva = cobradoValido - ivaCobrado;
   return {
     cobrado, gastado, porCategoria,
     porCobrar: total == null ? null : total - cobrado,
     avanceCobro: total ? Math.max(0, Math.min(100, Math.round(cobrado * 10000 / total) / 100)) : null,
-    diferenciaCosto: costoDirecto ? costoDirecto - gastado : null,   /* + = gastaste menos de lo presupuestado */
-    utilidadReal: cobrado - gastado                                     /* cobrado − gastado, a la fecha */
+    diferenciaCosto: costoDirecto && gastado > 0 ? costoDirecto - gastado : null,   /* + = gastaste menos de lo presupuestado; null si aún no hay gastos */
+    pagoDeMas, ivaCobrado, cobradoSinIva,
+    utilidadReal: cobradoSinIva - gastado                                         /* cobrado sin IVA ni pagos de más, menos gastado */
   };
+}
+
+/* Importes por concepto para el cliente: el costo directo ya con indirectos y utilidad repartidos,
+   para no enseñar cuánto es costo y cuánto utilidad. La suma coincide exacta con el subtotal. */
+function importesCliente(partidas, pr) {
+  const t = calcularPresupuesto(partidas, { indirectos: pr.indirectos || 0, utilidad: pr.utilidad || 0, aplicarIva: pr.aplicarIva, iva: pr.iva || 0 });
+  const subs = partidas.map(pt => calcularPartida(pt).subtotal);
+  let imp = subs.map(s => t.directo > 0 ? Math.round(s * t.subtotal / t.directo) : 0);
+  if (imp.length && t.directo > 0) imp[imp.length - 1] += t.subtotal - imp.reduce((a, b) => a + b, 0);
+  return { t, imp };
 }
 
 
@@ -263,7 +314,7 @@ function limitesCroquis(cajas) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { listasObra, resumenObra, UNIDADES, redondear2, aMetros, leerNumero, validarMedida, calcularEspacio,
+  module.exports = { listasObra, resumenObra, importesCliente, descuentoAberturas, convertirUnidadEspacio, UNIDADES, redondear2, aMetros, leerNumero, validarMedida, calcularEspacio,
     superficieTramo, cajaEspacio, distribuirCroquis, imanCroquis, limitesCroquis, centavos, calcularPartida, calcularPresupuesto, formatoMXN,
     leerDinero, leerPorcentaje, leerCantidad, dineroTxt, formatoPesos };
 }
