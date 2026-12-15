@@ -10,15 +10,16 @@ const OPCIONES_REPORTE = [
   ['fotos', 'Fotos de cada espacio'],
   ['medidas', 'Dibujar las medidas sobre las fotos'],
   ['fotosGenerales', 'Fotos que no son de un espacio'],
-  ['conceptos', 'Conceptos de obra'],
-  ['presupuesto', 'Resumen del presupuesto'],
+  ['conceptos', 'Conceptos de obra (con el precio de cada uno para el cliente)'],
+  ['presupuesto', 'Resumen del presupuesto (subtotal, IVA y total)'],
+  ['desglose', 'Mostrar mis costos: material, mano de obra, indirectos y utilidad (solo para uso interno)'],
   ['pagos', 'Estado de pagos (no incluye tus gastos)'],
   ['firmas', 'Recuadros de firma']
 ];
 
 function opcionesReporte(p) {
   const r = p.reporte = Object.assign({ sel: null, fotos: true, medidas: true, fotosGenerales: true, croquis: false,
-    conceptos: true, presupuesto: true, pagos: false, firmas: true }, p.reporte || {});
+    conceptos: true, presupuesto: true, desglose: false, pagos: false, firmas: true }, p.reporte || {});
   return r;
 }
 
@@ -202,6 +203,7 @@ async function pestanaReporteLevantamiento(p) {
         <ul class="checks">${OPCIONES_REPORTE.map(([k, t]) => `
           <li><label class="check"><input type="checkbox" data-op="${k}"${o[k] ? ' checked' : ''}><span>${esc(t)}</span></label></li>`).join('')}
         </ul>
+        <p class="warn" id="rp-aviso-desglose"${o.desglose ? '' : ' hidden'}>Con "Mostrar mis costos" el reporte enseña cuánto es material, mano de obra, indirectos y tu utilidad. No lo mandes así al cliente.</p>
         <p class="small muted">Si dejas espacios fuera, el presupuesto incluye solo los conceptos de los espacios marcados y los que no pertenecen a ningún espacio.</p>
       </section>
 
@@ -235,7 +237,10 @@ async function pestanaReporteLevantamiento(p) {
     $('#rp-todos').addEventListener('click', () => { $$('#rp-espacios input').forEach(i => { i.checked = true; }); leerSel(); });
     $('#rp-ninguno').addEventListener('click', () => { $$('#rp-espacios input').forEach(i => { i.checked = false; }); leerSel(); });
   }
-  $$('input[data-op]').forEach(i => i.addEventListener('change', () => { o[i.dataset.op] = i.checked; programarGuardado(guardar); }));
+  $$('input[data-op]').forEach(i => i.addEventListener('change', () => {
+    o[i.dataset.op] = i.checked; programarGuardado(guardar);
+    if (i.dataset.op === 'desglose') $('#rp-aviso-desglose').hidden = !i.checked;
+  }));
 
   const pintarFirma = () => {
     const f = p.firmaCliente;
@@ -359,33 +364,45 @@ async function vistaReporte(id) {
     .sort((a, b) => (a.creado || '').localeCompare(b.creado || ''));
   const pr = Object.assign({ indirectos: 0, utilidad: 0, aplicarIva: false, iva: 16, notas: '', vigencia: '', condiciones: '' }, p.presupuesto || {});
   let bloqueConceptos = '';
+  /* Para el cliente: cada concepto con su precio (indirectos y utilidad ya repartidos), sin enseñar costos.
+     Solo con "Mostrar mis costos" (desglose) salen material, mano de obra, indirectos y utilidad. */
+  const { t: tCli, imp: impCli } = importesCliente(incl, pr);
   if (o.conceptos && incl.length) {
     let mat = 0, mo = 0, sub = 0, hayEst = false;
-    const filas = incl.map(pt => {
+    const filas = incl.map((pt, i) => {
       const r = calcularPartida(pt); mat += r.material; mo += r.manoObra; sub += r.subtotal;
       const est = pt.tipoCantidad === 'estimada'; if (est) hayEst = true;
+      const montos = o.desglose
+        ? `<td class="n">${formatoPesos(r.material)}</td><td class="n">${formatoPesos(r.manoObra)}</td><td class="n">${formatoPesos(r.subtotal)}</td>`
+        : `<td class="n">${formatoPesos(impCli[i])}</td>`;
       return `<tr><td><strong>${esc(pt.descripcion || 'Sin nombre')}</strong>
         <small>${esc([pt.espacioId ? nombreEsp[pt.espacioId] : '', pt.categoria].filter(Boolean).join(' · '))}</small></td>
-        <td>${pt.cantidad == null ? '—' : esc(num(pt.cantidad) + ' ' + unidadTxt(pt.unidad))}${est ? ' *' : ''}</td>
-        <td class="n">${formatoPesos(r.material)}</td><td class="n">${formatoPesos(r.manoObra)}</td><td class="n">${formatoPesos(r.subtotal)}</td></tr>`;
+        <td>${pt.cantidad == null ? '—' : esc(num(pt.cantidad) + ' ' + unidadTxt(pt.unidad))}${est ? ' *' : ''}</td>${montos}</tr>`;
     }).join('');
-    bloqueConceptos = `<section class="rp-bloque"><h2>Conceptos de obra</h2>
+    bloqueConceptos = o.desglose
+      ? `<section class="rp-bloque"><h2>Conceptos de obra</h2>
       <table class="rp-tabla"><thead><tr><th>Concepto</th><th>Cantidad</th><th class="n">Material</th><th class="n">Mano de obra</th><th class="n">Subtotal</th></tr></thead>
       <tbody>${filas}</tbody>
       <tfoot><tr><td colspan="2">Costo directo</td><td class="n">${formatoPesos(mat)}</td><td class="n">${formatoPesos(mo)}</td><td class="n">${formatoPesos(sub)}</td></tr></tfoot></table>
+      ${hayEst ? '<p class="small">* Cantidad estimada, pendiente de confirmar en obra.</p>' : ''}</section>`
+      : `<section class="rp-bloque"><h2>Conceptos de obra</h2>
+      <table class="rp-tabla"><thead><tr><th>Concepto</th><th>Cantidad</th><th class="n">Importe</th></tr></thead>
+      <tbody>${filas}</tbody>
+      <tfoot><tr><td colspan="2">Subtotal</td><td class="n">${formatoPesos(tCli.subtotal)}</td></tr></tfoot></table>
       ${hayEst ? '<p class="small">* Cantidad estimada, pendiente de confirmar en obra.</p>' : ''}</section>`;
   }
   let bloquePres = '';
   if (o.presupuesto && incl.length) {
-    const t = calcularPresupuesto(incl, { indirectos: pr.indirectos || 0, utilidad: pr.utilidad || 0, aplicarIva: pr.aplicarIva, iva: pr.iva || 0 });
+    const t = tCli;
     const fila = (a, b, fuerte) => `<tr${fuerte ? ' class="total"' : ''}><td>${a}</td><td class="n">${b}</td></tr>`;
+    const desglose = o.desglose ? `${fila('Materiales', formatoPesos(t.material))}${fila('Mano de obra', formatoPesos(t.manoObra))}
+        ${fila('Costo directo', formatoPesos(t.directo))}
+        ${pr.indirectos ? fila(`Indirectos (${pct(pr.indirectos)} %)`, formatoPesos(t.indirectos)) : ''}
+        ${pr.utilidad ? fila(`Utilidad (${pct(pr.utilidad)} %)`, formatoPesos(t.utilidad)) : ''}` : '';
     bloquePres = `<section class="rp-bloque"><h2>Presupuesto estimado</h2>
       ${excluidos ? `<p class="small">Incluye solo los espacios de este reporte: ${esc(espacios.map(s => s.nombre || 'Sin nombre').join(', ') || 'ninguno')}.</p>` : ''}
       <table class="rp-tabla rp-resumen"><tbody>
-        ${fila('Materiales', formatoPesos(t.material))}${fila('Mano de obra', formatoPesos(t.manoObra))}
-        ${fila('Costo directo', formatoPesos(t.directo))}
-        ${pr.indirectos ? fila(`Indirectos (${pct(pr.indirectos)} %)`, formatoPesos(t.indirectos)) : ''}
-        ${pr.utilidad ? fila(`Utilidad (${pct(pr.utilidad)} %)`, formatoPesos(t.utilidad)) : ''}
+        ${desglose}
         ${fila('Subtotal', formatoPesos(t.subtotal))}
         ${pr.aplicarIva ? fila(`IVA (${pct(pr.iva)} %)`, formatoPesos(t.iva)) : ''}
         ${fila(pr.aplicarIva ? 'Total (MXN)' : 'Total sin IVA (MXN)', formatoPesos(t.total), true)}

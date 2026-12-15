@@ -56,7 +56,7 @@ Todo en pesos mexicanos con 2 decimales. Las medidas se convierten a metros ante
 Tus datos **solo existen en la tablet**. Si borras los datos del navegador, desinstalas la app o pierdes la tablet, se pierden.
 
 - Ve a **Ajustes → Copia de seguridad → Descargar copia** (o **Compartir copia** para mandarla por correo o WhatsApp). La copia incluye proyectos, espacios, fotos con sus medidas, catálogo, conceptos, presupuestos, pagos, gastos, bitácora, logo y firmas.
-- Hazla **cada vez que termines de trabajar en un proyecto**, y guárdala fuera de la tablet (correo, computadora o USB). La app te avisa cuando pasan más de 7 días sin copia.
+- Hazla **cada vez que termines de trabajar en un proyecto**, y guárdala fuera de la tablet (correo, computadora o USB). La app te avisa en la pantalla de Proyectos cuando tienes cambios sin copia y pasan 3 días (puedes cambiarlo a 1 o 7 días en Ajustes). Desde ese aviso, **Guardar copia** abre la ventana para mandarla a tu Google Drive o a tu correo con un toque.
 - Una copia puede pesar varios MB por las fotos. Contiene datos de tus clientes: guárdala en un lugar seguro.
 - **Restaurar copia** reemplaza **todo** lo que hay en la app. Si el archivo está dañado o no es de ObraPro, la app lo rechaza y no cambia nada. Si le faltan fotos, restaura el resto y te dice cuántas no pudo recuperar.
 - Para pasar tus datos a otra tablet: haz una copia en la vieja, instala ObraPro en la nueva y restaura ahí el archivo.

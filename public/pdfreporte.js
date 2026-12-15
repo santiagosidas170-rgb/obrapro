@@ -240,27 +240,37 @@ async function dibujarReporte(p, avanzar) {
   /* Conceptos y presupuesto */
   const incl = partidas.filter(x => !x.espacioId || ids.has(x.espacioId) || !nombreEsp[x.espacioId]).sort((a, b) => (a.creado || '').localeCompare(b.creado || ''));
   const pr = Object.assign({ indirectos: 0, utilidad: 0, aplicarIva: false, iva: 16, notas: '', vigencia: '', condiciones: '' }, p.presupuesto || {});
+  const { t: tCli, imp: impCli } = importesCliente(incl, pr);
   if (o.conceptos && incl.length) {
     let mat = 0, mo = 0, sub = 0, hayEst = false;
-    const filas = incl.map(pt => {
+    const filas = incl.map((pt, i) => {
       const r = calcularPartida(pt); mat += r.material; mo += r.manoObra; sub += r.subtotal;
       const est = pt.tipoCantidad === 'estimada'; if (est) hayEst = true;
-      return [{ t: pt.descripcion || 'Sin nombre', neg: true, sub: [pt.espacioId ? nombreEsp[pt.espacioId] : '', pt.categoria].filter(Boolean).join(' · ') },
-        pt.cantidad == null ? '—' : num(pt.cantidad) + ' ' + unidadTxt(pt.unidad) + (est ? ' *' : ''), formatoPesos(r.material), formatoPesos(r.manoObra), formatoPesos(r.subtotal)];
+      const base = [{ t: pt.descripcion || 'Sin nombre', neg: true, sub: [pt.espacioId ? nombreEsp[pt.espacioId] : '', pt.categoria].filter(Boolean).join(' · ') },
+        pt.cantidad == null ? '—' : num(pt.cantidad) + ' ' + unidadTxt(pt.unidad) + (est ? ' *' : '')];
+      return o.desglose ? base.concat([formatoPesos(r.material), formatoPesos(r.manoObra), formatoPesos(r.subtotal)]) : base.concat([formatoPesos(impCli[i])]);
     });
     H.h2('Conceptos de obra');
-    H.tabla([{ t: 'Concepto', f: .36 }, { t: 'Cantidad', f: .16 }, { t: 'Material', f: .16, ali: 'right' }, { t: 'Mano de obra', f: .16, ali: 'right' }, { t: 'Subtotal', f: .16, ali: 'right' }],
-      filas, { pie: ['Costo directo', '', formatoPesos(mat), formatoPesos(mo), formatoPesos(sub)] });
+    if (o.desglose) {
+      H.tabla([{ t: 'Concepto', f: .36 }, { t: 'Cantidad', f: .16 }, { t: 'Material', f: .16, ali: 'right' }, { t: 'Mano de obra', f: .16, ali: 'right' }, { t: 'Subtotal', f: .16, ali: 'right' }],
+        filas, { pie: ['Costo directo', '', formatoPesos(mat), formatoPesos(mo), formatoPesos(sub)] });
+    } else {
+      H.tabla([{ t: 'Concepto', f: .56 }, { t: 'Cantidad', f: .2 }, { t: 'Importe', f: .24, ali: 'right' }],
+        filas, { pie: ['Subtotal', '', formatoPesos(tCli.subtotal)] });
+    }
     if (hayEst) H.parrafo('* Cantidad estimada, pendiente de confirmar en obra.', { px: 19, color: T.gris });
   }
   await avanzar(0.75);
   if (o.presupuesto && incl.length) {
-    const t = calcularPresupuesto(incl, { indirectos: pr.indirectos || 0, utilidad: pr.utilidad || 0, aplicarIva: pr.aplicarIva, iva: pr.iva || 0 });
+    const t = tCli;
     H.cabe(560); H.h2('Presupuesto estimado');
     if (excluidos) H.parrafo('Incluye solo los espacios de este reporte: ' + (espacios.map(s => s.nombre || 'Sin nombre').join(', ') || 'ninguno') + '.', { px: 19, color: T.gris });
-    const filas = [['Materiales', formatoPesos(t.material)], ['Mano de obra', formatoPesos(t.manoObra)], ['Costo directo', formatoPesos(t.directo)]];
-    if (pr.indirectos) filas.push([`Indirectos (${pct(pr.indirectos)} %)`, formatoPesos(t.indirectos)]);
-    if (pr.utilidad) filas.push([`Utilidad (${pct(pr.utilidad)} %)`, formatoPesos(t.utilidad)]);
+    const filas = [];
+    if (o.desglose) {
+      filas.push(['Materiales', formatoPesos(t.material)], ['Mano de obra', formatoPesos(t.manoObra)], ['Costo directo', formatoPesos(t.directo)]);
+      if (pr.indirectos) filas.push([`Indirectos (${pct(pr.indirectos)} %)`, formatoPesos(t.indirectos)]);
+      if (pr.utilidad) filas.push([`Utilidad (${pct(pr.utilidad)} %)`, formatoPesos(t.utilidad)]);
+    }
     filas.push(['Subtotal', formatoPesos(t.subtotal)]);
     if (pr.aplicarIva) filas.push([`IVA (${pct(pr.iva)} %)`, formatoPesos(t.iva)]);
     const xr = PDF_M + H.ancho * .48, wr = H.ancho * .52;

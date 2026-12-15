@@ -84,7 +84,7 @@ eq('gastado suma gastos', R.gastado, 95000);
 eq('por cobrar = total - cobrado', R.porCobrar, 125000);
 eq('avance de cobro 54.55 %', R.avanceCobro, 54.55);
 eq('diferencia de costo = directo - gastado', R.diferenciaCosto, 155000);
-eq('utilidad real = cobrado - gastado', R.utilidadReal, 55000);
+eq('utilidad real = cobrado - gastado (sin IVA)', R.utilidadReal, 55000);
 eq('gastos por categoría', JSON.stringify(R.porCategoria), JSON.stringify({material:65000, mano_obra:30000}));
 const R2 = c.resumenObra({ total: 100000, pagos: [{monto:130000}] });
 eq('cobrar de más: por cobrar negativo', R2.porCobrar, -30000);
@@ -92,7 +92,39 @@ eq('avance de cobro nunca pasa de 100', R2.avanceCobro, 100);
 const R3 = c.resumenObra({ pagos: [{monto:5000}], gastos: [{monto:7000}] });
 eq('sin presupuesto: por cobrar y diferencia son null', R3.porCobrar === null && R3.diferenciaCosto === null, true);
 eq('sin presupuesto: utilidad negativa posible', R3.utilidadReal, -2000);
-eq('sin datos: todo en cero', JSON.stringify(c.resumenObra()), JSON.stringify({cobrado:0,gastado:0,porCategoria:{},porCobrar:null,avanceCobro:null,diferenciaCosto:null,utilidadReal:0}));
+eq('sin datos: todo en cero', JSON.stringify(c.resumenObra()), JSON.stringify({cobrado:0,gastado:0,porCategoria:{},porCobrar:null,avanceCobro:null,diferenciaCosto:null,pagoDeMas:0,ivaCobrado:0,cobradoSinIva:0,utilidadReal:0}));
+// IVA cobrado no es ganancia; pagos de más tampoco (revisión dic 2026)
+const RI = c.resumenObra({ total: 116000, costoDirecto: 80000, iva: 16, pagos: [{monto:58000}], gastos: [{monto:30000}] });
+eq('IVA incluido en lo cobrado = 58,000 × 16/116', RI.ivaCobrado, 8000);
+eq('utilidad con IVA = cobrado sin IVA − gastado', RI.utilidadReal, 20000);
+const RD = c.resumenObra({ total: 116000, iva: 16, pagos: [{monto:126000}], gastos: [{monto:50000}] });
+eq('pago de más detectado', RD.pagoDeMas, 10000);
+eq('pago de más no cuenta como utilidad', RD.utilidadReal, 100000 - 50000);
+eq('sin gastos no compara contra lo presupuestado', c.resumenObra({ total: 100000, costoDirecto: 80000, pagos: [{monto:1000}] }).diferenciaCosto, null);
+eq('sin IVA no descuenta nada', c.resumenObra({ total: 100000, pagos: [{monto:40000}], gastos: [{monto:10000}] }).utilidadReal, 30000);
+// Importes al cliente (indirectos y utilidad repartidos)
+const IC = c.importesCliente([{cantidad:10,precioMaterial:10000,precioManoObra:5000},{cantidad:1,precioManoObra:100000}], {indirectos:10, utilidad:0});
+eq('importes al cliente', JSON.stringify(IC.imp), JSON.stringify([165000,110000]));
+eq('importes suman el subtotal', IC.imp[0] + IC.imp[1], IC.t.subtotal);
+const IC3 = c.importesCliente([{cantidad:1,precioManoObra:33333},{cantidad:1,precioManoObra:33333},{cantidad:1,precioManoObra:33334}], {indirectos:7, utilidad:13});
+eq('importes con redondeo suman exacto el subtotal', IC3.imp.reduce((a,b)=>a+b,0), IC3.t.subtotal);
+// Puertas y ventanas se descuentan de los muros
+const EM = c.calcularEspacio({forma:'rectangular', unidad:'m', largo:4, ancho:3, altura:2.5, aberturas:[{ancho:0.9, alto:2.1, cantidad:1},{ancho:1.2, alto:1.2, cantidad:2}]});
+eq('muros brutos 35 m²', c.redondear2(EM.murosBrutos), 35);
+eq('descuento puertas y ventanas 4.77 m²', c.redondear2(EM.descuentoMuros), 4.77);
+eq('muros netos 30.23 m²', c.redondear2(EM.muros), 30.23);
+eq('sin aberturas: muros netos = brutos', c.calcularEspacio({forma:'rectangular', unidad:'m', largo:4, ancho:3, altura:2.5}).muros, 35);
+eq('aberturas en cm se convierten', c.redondear2(c.calcularEspacio({forma:'rectangular', unidad:'cm', largo:400, ancho:300, altura:250, aberturas:[{ancho:90, alto:210}]}).muros), 33.11);
+eq('aberturas mayores que los muros: aviso', !!c.calcularEspacio({forma:'rectangular', unidad:'m', largo:1, ancho:1, altura:1, aberturas:[{ancho:3, alto:3}]}).aviso, true);
+// Cambiar unidad convierte las medidas
+const CU = c.convertirUnidadEspacio({unidad:'m', largo:4, ancho:3.25, altura:2.4, perimetroManual:null, tramos:[{largo:2, ancho:1.5, signo:-1}], aberturas:[{ancho:0.9, alto:2.1, cantidad:2}]}, 'cm');
+eq('m → cm convierte largo', CU.largo, 400);
+eq('m → cm convierte ancho', CU.ancho, 325);
+eq('m → cm conserva vacíos', CU.perimetroManual, null);
+eq('m → cm convierte tramos', JSON.stringify(CU.tramos), JSON.stringify([{largo:200, ancho:150, signo:-1}]));
+eq('m → cm convierte puertas y ventanas', JSON.stringify(CU.aberturas), JSON.stringify([{ancho:90, alto:210, cantidad:2}]));
+eq('el tamaño del espacio no cambia', c.redondear2(c.calcularEspacio(CU).superficie), 13);
+eq('cm → ft → m regresa igual', c.convertirUnidadEspacio(c.convertirUnidadEspacio({unidad:'cm', largo:400}, 'ft'), 'm').largo, 4);
 eq('ignora montos no enteros o vacíos', c.resumenObra({pagos:[{monto:1000},{monto:null},{monto:12.5},{}]}).cobrado, 1000);
 // ---- Listas de materiales y de mano de obra (Etapa 10) ----
 const LP = [

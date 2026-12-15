@@ -230,6 +230,8 @@ input.invalid, select.invalid { border-color: var(--danger); background: var(--d
   background: var(--warn-soft); border: 1px solid var(--warn-line); border-radius: var(--radius);
   padding: .75rem 1rem; margin-bottom: 1rem;
 }
+.banner-copia p { margin: 0 0 .6rem; }
+.banner-copia .actions { margin: 0; }
 .error-box { border-color: var(--danger); }
 
 .badge {
@@ -250,6 +252,17 @@ input.invalid, select.invalid { border-color: var(--danger); background: var(--d
   margin-bottom: 1.1rem; scrollbar-width: none; min-width: 0; max-width: 100%;
 }
 .tabs::-webkit-scrollbar { display: none; }
+/* Con muchas pestañas, en tablet pasan a una segunda fila en lugar de esconderse a los lados. */
+@media (max-width: 1299px) { .tabs { flex-wrap: wrap; overflow-x: visible; row-gap: 0; } }
+/* En teléfono, una lista para elegir la sección: así se ven todas sin desplazarse. */
+.tabs-movil { display: none; }
+@media (max-width: 599px) {
+  .tabs { display: none; }
+  .tabs-movil { display: flex; align-items: center; gap: .6rem; margin-bottom: 1.1rem; font-weight: 700; }
+  .tabs-movil select { flex: 1; min-height: var(--tap); }
+}
+.abertura .btn.icon { grid-column: -2 / -1; }
+#agregar-abertura { margin-top: .7rem; }
 .tab {
   position: relative; display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 1.05rem;
   text-decoration: none; color: var(--muted); font-weight: 700; white-space: nowrap;

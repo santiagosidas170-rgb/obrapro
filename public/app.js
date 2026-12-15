@@ -3,7 +3,7 @@
    guardado local y copia de seguridad. */
 'use strict';
 
-const VERSION_APP = '1.11.0 (Etapa 19: ver reporte semanal)';
+const VERSION_APP = '1.12.0 (arreglos de la revisión)';
 
 /* Íconos dibujados (la tipografía Lato no incluye ✓ ni ✕) */
 const ICONO_CHECK = '<svg class="ico-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>';
@@ -139,12 +139,79 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) guard
 window.addEventListener('pagehide', () => { guardarPendiente(); });
 
 /* Ajustes en memoria */
-let ajustes = { id: 'app', unidad: 'm', responsable: '', ultimoRespaldo: null, ppIndirectos: 0, ppUtilidad: 0, ppIva: 16 };
+let ajustes = { id: 'app', unidad: 'm', responsable: '', ultimoRespaldo: null, recordarCopiaDias: 3, ppIndirectos: 0, ppUtilidad: 0, ppIva: 16 };
 async function cargarAjustes() {
   const a = await dbObtener('ajustes', 'app');
   if (a) ajustes = Object.assign(ajustes, a);
 }
 async function guardarAjustes() { await dbGuardar('ajustes', ajustes); }
+
+/* ---------- Copias de seguridad: crear, descargar, compartir y recordar ----------
+   La copia es un archivo que se queda donde tú lo mandes (Drive, correo, WhatsApp, USB).
+   ObraPro no la sube a ningún servidor. */
+
+function puedeCompartirArchivos() {
+  try {
+    return !!(navigator.canShare && window.File &&
+      navigator.canShare({ files: [new File(['x'], 'x.json', { type: 'application/json' })] }));
+  } catch (e) { return false; }
+}
+async function crearArchivoCopia() {
+  const partes = await dbExportarPartes();
+  return new File(partes, `obrapro-respaldo-${hoy()}.json`, { type: 'application/json' });
+}
+async function marcarRespaldo() { ajustes.ultimoRespaldo = ahora(); await guardarAjustes(); }
+async function descargarCopia() {
+  try {
+    const archivo = await crearArchivoCopia();
+    const url = URL.createObjectURL(archivo);
+    const a = document.createElement('a');
+    a.href = url; a.download = archivo.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    await marcarRespaldo();
+    aviso('Copia descargada: ' + archivo.name + '. Pásala fuera de la tablet (Drive, correo o computadora).');
+    return true;
+  } catch (e) { aviso('No se pudo crear la copia: ' + e.message, 'error'); return false; }
+}
+async function compartirCopia() {
+  try {
+    const archivo = await crearArchivoCopia();
+    await navigator.share({ files: [archivo], title: 'Copia de seguridad ObraPro' });
+    await marcarRespaldo();
+    aviso('Copia compartida.');
+    return true;
+  } catch (e) {
+    if (e.name !== 'AbortError') aviso('No se pudo compartir: ' + e.message, 'error');
+    return false;
+  }
+}
+/* ¿Hay cambios que todavía no están en ninguna copia, y ya toca recordarlo? */
+function estadoRespaldo(proyectos) {
+  const ult = ajustes.ultimoRespaldo || null;
+  const ultimoCambio = proyectos.reduce((m, p) => ((p.actualizado || '') > m ? p.actualizado : m), '');
+  const cambiosSinCopia = proyectos.length > 0 && (!ult || ultimoCambio > ult);
+  const dias = ult ? Math.floor((Date.now() - new Date(ult)) / 864e5) : null;
+  const cada = Number(ajustes.recordarCopiaDias) > 0 ? Number(ajustes.recordarCopiaDias) : 3;
+  return { cambiosSinCopia, dias, nunca: !ult, necesita: cambiosSinCopia && (!ult || dias >= cada) };
+}
+function textoHaceDias(d) { return d == null ? '' : d === 0 ? 'hoy' : d === 1 ? 'ayer' : `hace ${d} días`; }
+function bannerRespaldo(est) {
+  if (!est.necesita) return '';
+  const puede = puedeCompartirArchivos();
+  return `<div class="banner banner-copia" id="banner-copia" role="status">
+      <p><strong>${est.nunca ? 'Aún no tienes ninguna copia de seguridad.' : `Tu última copia fue ${textoHaceDias(est.dias)} y ya hiciste cambios.`}</strong>
+        Tus proyectos solo están en esta tablet: si se pierde o se borra, se pierden. ${puede ? 'Toca "Guardar copia" y mándala a tu Google Drive o a tu correo.' : 'Descarga la copia y pásala a tu Drive, correo o computadora.'}</p>
+      <div class="actions tight">
+        ${puede ? '<button class="btn primary" id="bc-compartir">Guardar copia</button><button class="btn" id="bc-descargar">Descargar</button>'
+          : '<button class="btn primary" id="bc-descargar">Descargar copia</button>'}
+      </div></div>`;
+}
+function conectarBannerRespaldo(alTerminar) {
+  const c = $('#bc-compartir'), d = $('#bc-descargar');
+  if (c) c.addEventListener('click', async () => { if (await compartirCopia()) alTerminar(); });
+  if (d) d.addEventListener('click', async () => { if (await descargarCopia()) alTerminar(); });
+}
 
 /* Campos de formulario */
 function campo(nombre, texto, valor, tipo = 'text', extra = '') {
@@ -238,16 +305,14 @@ async function vistaProyectos(archivados) {
     .filter(p => !!p.archivado === archivados)
     .sort((a, b) => (b.actualizado || '').localeCompare(a.actualizado || ''));
 
-  const necesitaRespaldo = !archivados && proyectos.length > 0 &&
-    (!ajustes.ultimoRespaldo || (Date.now() - new Date(ajustes.ultimoRespaldo)) > 7 * 864e5);
+  const estCopia = estadoRespaldo(proyectos);
 
   main().innerHTML = `
     <header class="page-head">
       <h1>${archivados ? 'Proyectos archivados' : 'Proyectos'}</h1>
       ${archivados ? '' : '<a class="btn primary" href="#/nuevo">+ Nuevo proyecto</a>'}
     </header>
-    ${necesitaRespaldo ? `<div class="banner">Hace más de una semana que no haces copia de seguridad.
-      <a href="#/ajustes">Hacer copia ahora</a></div>` : ''}
+    ${archivados ? '' : bannerRespaldo(estCopia)}
     <div class="toolbar">
       <input id="q" type="search" placeholder="Buscar por nombre, cliente o dirección" aria-label="Buscar proyectos">
       <select id="f-filtro" aria-label="Filtrar por estado"><option value="">Todos los estados</option>${opciones(ESTADOS)}</select>
@@ -275,6 +340,7 @@ async function vistaProyectos(archivados) {
   };
   $('#q').addEventListener('input', dibujar);
   $('#f-filtro').addEventListener('change', dibujar);
+  conectarBannerRespaldo(() => { const b = $('#banner-copia'); if (b) b.remove(); });
   dibujar();
 }
 
@@ -419,12 +485,16 @@ async function vistaProyecto(id, pestana) {
       <span class="badge st-${esc(p.estado)}" id="badge">${esc(etiqueta(ESTADOS, p.estado))}</span>
     </header>
     ${p.archivado ? '<div class="banner">Este proyecto está archivado.</div>' : ''}
+    <label class="tabs-movil"><span>Sección</span>
+      <select id="sel-seccion" aria-label="Sección del proyecto">${PESTANAS.filter(x => x[2]).map(([k, t]) =>
+        `<option value="${k}"${k === pestana ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
     <nav class="tabs" aria-label="Secciones del proyecto">
       ${PESTANAS.map(([k, t, on]) => on
         ? `<a href="#/proyecto/${id}/${k}" class="tab${k === pestana ? ' active' : ''}"${k === pestana ? ' aria-current="page"' : ''}>${t}</a>`
         : `<span class="tab disabled" title="Disponible en una próxima etapa">${t} <em class="pronto">Pronto</em></span>`).join('')}
     </nav>
     <section id="tab-body"></section>`;
+  $('#sel-seccion').addEventListener('change', e => { location.hash = `#/proyecto/${id}/${e.target.value}`; });
   { const act = $('.tabs .tab.active'), barra = $('.tabs'); if (act && barra && barra.scrollWidth > barra.clientWidth) barra.scrollLeft = Math.max(0, act.offsetLeft - (barra.clientWidth - act.offsetWidth) / 2); }   /* con muchas pestañas, deja visible la activa */
 
   if (pestana === 'espacios') await pestanaEspacios(p);
@@ -594,6 +664,12 @@ async function vistaEspacio(id) {
 
         <fieldset id="medidas"><legend>Medidas</legend><div id="medidas-body"></div></fieldset>
 
+        <fieldset id="aberturas"><legend>Puertas y ventanas</legend>
+          <p class="muted small">Se descuentan de la superficie de muros (pintura, tablaroca, aplanados). Usa la misma unidad del espacio.</p>
+          <div id="aberturas-body"></div>
+          <button type="button" class="btn" id="agregar-abertura">+ Agregar puerta o ventana</button>
+        </fieldset>
+
         <fieldset><legend>Condición y trabajos</legend>
           ${campoSelect('estadoActual', 'Estado actual', ESTADOS_ESPACIO, s.estadoActual)}
           ${campoTexto('trabajos', 'Trabajos que se necesitan', s.trabajos, 3)}
@@ -612,7 +688,9 @@ async function vistaEspacio(id) {
           <h2>Resultados</h2>
           <div class="res"><span>Superficie de piso</span><strong id="r-sup">—</strong></div>
           <div class="res"><span>Perímetro</span><strong id="r-per">—</strong></div>
-          <div class="res"><span>Superficie de muros (bruta)</span><strong id="r-mur">—</strong></div>
+          <div class="res"><span>Superficie de muros (bruta)</span><strong id="r-murb">—</strong></div>
+          <div class="res"><span>Menos puertas y ventanas</span><strong id="r-desc">—</strong></div>
+          <div class="res"><span>Muros a cubrir (neta)</span><strong id="r-mur">—</strong></div>
           <p class="warn" id="r-aviso" hidden></p>
           <p class="note">Resultados convertidos a metros. ${AVISO_MEDIDAS}</p>
         </div>
@@ -627,6 +705,8 @@ async function vistaEspacio(id) {
     ponerValor('#r-sup', c.superficie != null ? num(c.superficie) + ' m²' : '—');
     ponerValor('#r-per', c.perimetro != null ? num(c.perimetro) + ' m'
       : (s.forma === 'irregular' ? 'Captúralo a mano' : '—'));
+    ponerValor('#r-murb', c.murosBrutos != null ? num(c.murosBrutos) + ' m²' : (s.altura ? '—' : 'Falta altura'));
+    ponerValor('#r-desc', c.descuentoMuros > 0 ? '−' + num(c.descuentoMuros) + ' m²' : 'Ninguna');
     ponerValor('#r-mur', c.muros != null ? num(c.muros) + ' m²' : (s.altura ? '—' : 'Falta altura'));
     const av = $('#r-aviso');
     av.hidden = !c.aviso;
@@ -731,7 +811,51 @@ async function vistaEspacio(id) {
     _tramoNuevo = -1;
   };
 
+  /* Puertas y ventanas que se descuentan de los muros */
+  s.aberturas = s.aberturas || [];
+  const pintarAberturas = () => {
+    const u = UNIDADES[s.unidad || 'm'].corto;
+    $('#aberturas-body').innerHTML = s.aberturas.length ? s.aberturas.map((a, i) => `
+      <div class="tramo abertura" data-i="${i}">
+        <label class="field"><span>Qué es</span><input data-k="descripcion" value="${esc(a.descripcion || '')}" placeholder="Puerta, ventana…"></label>
+        <label class="field"><span>Ancho <em class="unit-tag">${u}</em></span>
+          <input data-k="ancho" inputmode="decimal" autocomplete="off" value="${esc(textoNumero(a.ancho))}" placeholder="0.00"><small class="err"></small></label>
+        <label class="field"><span>Alto <em class="unit-tag">${u}</em></span>
+          <input data-k="alto" inputmode="decimal" autocomplete="off" value="${esc(textoNumero(a.alto))}" placeholder="0.00"><small class="err"></small></label>
+        <label class="field"><span>Cuántas</span>
+          <input data-k="cantidad" inputmode="numeric" autocomplete="off" value="${esc(textoNumero(a.cantidad))}" placeholder="1"><small class="err"></small></label>
+        <button type="button" class="btn icon danger-outline" data-quitar-ab="${i}" aria-label="Quitar ${esc(a.descripcion || 'puerta o ventana ' + (i + 1))}">${ICONO_X}</button>
+      </div>`).join('') : '<p class="muted small">Sin puertas ni ventanas: los muros se cuentan completos.</p>';
+    $$('#aberturas-body .abertura').forEach(fila => {
+      const i = +fila.dataset.i;
+      fila.addEventListener('input', ev => {
+        const k = ev.target.dataset.k, a = s.aberturas[i];
+        if (k === 'descripcion') a.descripcion = ev.target.value;
+        if (k === 'ancho' || k === 'alto') aplicarMedida(ev.target, 'el ' + k, true, v => { if (v !== undefined) a[k] = v; }, false);
+        if (k === 'cantidad') {
+          const t = ev.target.value.trim(), n = Number(t);
+          const ok = t === '' || (Number.isInteger(n) && n > 0);
+          ev.target.classList.toggle('invalid', !ok);
+          ev.target.parentElement.querySelector('.err').textContent = ok ? '' : 'Escribe un número entero, por ejemplo 2.';
+          if (ok) a.cantidad = t === '' ? null : n;
+        }
+        actualizarResultados(); guardar();
+      });
+    });
+    $$('[data-quitar-ab]').forEach(b => b.addEventListener('click', () => {
+      s.aberturas.splice(+b.dataset.quitarAb, 1);
+      guardar(); pintarAberturas(); actualizarResultados();
+    }));
+  };
+  $('#agregar-abertura').addEventListener('click', () => {
+    s.aberturas.push({ id: nuevoId(), descripcion: '', ancho: null, alto: null, cantidad: 1 });
+    guardar(); pintarAberturas();
+    const ins = $$('#aberturas-body [data-k="ancho"]');
+    ins[ins.length - 1].focus();
+  });
+
   pintarMedidas();
+  pintarAberturas();
 
   /* Tipo de espacio con botones rápidos */
   $$('.chip').forEach(ch => ch.addEventListener('click', () => {
@@ -754,7 +878,12 @@ async function vistaEspacio(id) {
     guardar();
   });
   $('#f-unidad').addEventListener('change', e => {
-    s.unidad = e.target.value; pintarMedidas(); guardar();
+    const antes = s.unidad || 'm', nueva = e.target.value;
+    if (nueva === antes) return;
+    const conv = convertirUnidadEspacio(s, nueva);
+    for (const k of ['unidad', 'largo', 'ancho', 'altura', 'perimetroManual', 'tramos', 'aberturas']) if (k in conv) s[k] = conv[k];
+    pintarMedidas(); pintarAberturas(); guardar();
+    aviso(`Medidas convertidas de ${UNIDADES[antes].nombre} a ${UNIDADES[nueva].nombre}. El tamaño del espacio no cambia.`);
   });
   $('#f-forma').addEventListener('change', e => {
     s.forma = e.target.value;
@@ -790,8 +919,8 @@ async function vistaEspacio(id) {
 /* ---------- Ajustes ---------- */
 
 async function vistaAjustes() {
-  const puedeCompartir = !!(navigator.canShare && window.File &&
-    navigator.canShare({ files: [new File(['x'], 'x.json', { type: 'application/json' })] }));
+  const puedeCompartir = puedeCompartirArchivos();
+  const estCopia = estadoRespaldo(await dbTodos('proyectos'));
   let persistente = null, uso = '', usoFotos = '';
   try {
     const fs = await dbTodos('fotos');
@@ -825,11 +954,14 @@ async function vistaAjustes() {
     <section class="card">
       <h2>Copia de seguridad</h2>
       <p>Tus datos solo están en esta tablet. Si borras los datos del navegador o pierdes la tablet, se pierden.
-        Descarga una copia con frecuencia y guárdala fuera de la tablet (correo, USB o computadora). La copia incluye tus fotos, así que puede pesar varios MB.</p>
-      <p class="muted">Última copia: ${ajustes.ultimoRespaldo ? fecha(ajustes.ultimoRespaldo) : 'nunca'}</p>
+        Haz una copia con frecuencia y guárdala fuera de la tablet: ${puedeCompartir ? 'con "Compartir copia" la mandas a tu Google Drive, a tu correo o por WhatsApp' : 'descárgala y pásala a tu correo, USB o computadora'}. La copia incluye tus fotos, así que puede pesar varios MB.</p>
+      <p class="${estCopia.cambiosSinCopia ? 'warn' : 'muted'}" id="ultima-copia">Última copia: ${ajustes.ultimoRespaldo ? `${fecha(ajustes.ultimoRespaldo)} (${textoHaceDias(estCopia.dias)})` : 'nunca'}${estCopia.cambiosSinCopia ? '. Tienes cambios que todavía no están en ninguna copia.' : ''}</p>
+      <label class="field"><span>Recordarme hacer copia si tengo cambios y pasaron</span>
+        <select id="a-recordar">${[[1, '1 día'], [3, '3 días'], [7, '7 días']].map(([v, t]) =>
+          `<option value="${v}"${Number(ajustes.recordarCopiaDias || 3) === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
       <div class="actions">
-        <button class="btn primary" id="exportar">Descargar copia</button>
-        ${puedeCompartir ? '<button class="btn" id="compartir">Compartir copia</button>' : ''}
+        ${puedeCompartir ? '<button class="btn primary" id="compartir">Compartir copia</button><button class="btn" id="exportar">Descargar copia</button>'
+          : '<button class="btn primary" id="exportar">Descargar copia</button>'}
         <label class="btn" for="importar">Restaurar copia…</label>
         <input type="file" id="importar" accept=".json,application/json" hidden>
       </div>
@@ -868,40 +1000,10 @@ async function vistaAjustes() {
   $('#a-unidad').addEventListener('change', e => { ajustes.unidad = e.target.value; programarGuardado(guardarAjustes, 0); });
   $('#a-resp').addEventListener('input', e => { ajustes.responsable = e.target.value.trim(); programarGuardado(guardarAjustes); });
 
-  const crearArchivo = async () => {
-    const partes = await dbExportarPartes();
-    const nombre = `obrapro-respaldo-${hoy()}.json`;
-    return new File(partes, nombre, { type: 'application/json' });
-  };
-  const marcarRespaldo = async () => {
-    ajustes.ultimoRespaldo = ahora();
-    await guardarAjustes();
-  };
-
-  $('#exportar').addEventListener('click', async () => {
-    try {
-      const archivo = await crearArchivo();
-      const url = URL.createObjectURL(archivo);
-      const a = document.createElement('a');
-      a.href = url; a.download = archivo.name;
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
-      await marcarRespaldo();
-      aviso('Copia descargada: ' + archivo.name);
-    } catch (e) { aviso('No se pudo crear la copia: ' + e.message, 'error'); }
-  });
-
+  $('#a-recordar').addEventListener('change', e => { ajustes.recordarCopiaDias = Number(e.target.value) || 3; programarGuardado(guardarAjustes, 0); });
+  $('#exportar').addEventListener('click', async () => { if (await descargarCopia()) vistaAjustes(); });
   const comp = $('#compartir');
-  if (comp) comp.addEventListener('click', async () => {
-    try {
-      const archivo = await crearArchivo();
-      await navigator.share({ files: [archivo], title: 'Copia de seguridad ObraPro' });
-      await marcarRespaldo();
-      aviso('Copia compartida.');
-    } catch (e) {
-      if (e.name !== 'AbortError') aviso('No se pudo compartir: ' + e.message, 'error');
-    }
-  });
+  if (comp) comp.addEventListener('click', async () => { if (await compartirCopia()) vistaAjustes(); });
 
   $('#importar').addEventListener('change', async e => {
     const f = e.target.files[0];

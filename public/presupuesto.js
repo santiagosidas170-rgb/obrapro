@@ -28,7 +28,7 @@ const CONCEPTOS_BASICOS = [
   /* Albañilería */
   ['Muro de block', 'Albañilería', 'm2'], ['Muro de tabique', 'Albañilería', 'm2'], ['Cadena o castillo', 'Albañilería', 'm'], ['Resane y reparación de grietas', 'Albañilería', 'm'],
   ['Cerramiento sobre puerta o ventana', 'Albañilería', 'pza'], ['Pretil', 'Albañilería', 'm'], ['Escalón o escalera de concreto', 'Albañilería', 'pza'],
-  ['Registro de albañilería', 'Albañilería', 'pza'], ['Banqueta o rampa de concreto', 'Albañilería', 'm2'], ['Ayuda de albañilería a instalaciones', 'Albañilería', 'lote'],
+  ['Registro de albañilería', 'Albañilería', 'pza'], ['Muro divisorio de tablaroca', 'Albañilería', 'm2'], ['Banqueta o rampa de concreto', 'Albañilería', 'm2'], ['Ayuda de albañilería a instalaciones', 'Albañilería', 'lote'],
   ['Mano de obra por jornal de ayudante', 'Albañilería', 'jornal'], ['Mano de obra por jornal de oficial', 'Albañilería', 'jornal'],
   /* Aplanados */
   ['Aplanado de mortero en muros', 'Aplanados', 'm2'], ['Aplanado fino en muros y plafones', 'Aplanados', 'm2'], ['Repellado en muros', 'Aplanados', 'm2'],
@@ -43,7 +43,7 @@ const CONCEPTOS_BASICOS = [
   ['Piso de concreto pulido', 'Pisos y azulejos', 'm2'], ['Boquilla o junteo', 'Pisos y azulejos', 'm2'], ['Remate o cenefa decorativa', 'Pisos y azulejos', 'm'],
   ['Escalón recubierto', 'Pisos y azulejos', 'm'], ['Mosaico o azulejo decorativo en regadera', 'Pisos y azulejos', 'm2'],
   /* Instalaciones eléctricas */
-  ['Salida de contacto o apagador', 'Instalaciones eléctricas', 'pza'], ['Salida de luminaria', 'Instalaciones eléctricas', 'pza'], ['Cableado y canalización', 'Instalaciones eléctricas', 'lote'],
+  ['Salida de contacto o apagador', 'Instalaciones eléctricas', 'salida'], ['Salida de luminaria', 'Instalaciones eléctricas', 'salida'], ['Cableado y canalización', 'Instalaciones eléctricas', 'lote'],
   ['Salida de contacto sencillo', 'Instalaciones eléctricas', 'salida'], ['Salida de contacto doble', 'Instalaciones eléctricas', 'salida'],
   ['Salida de contacto con tierra aislada', 'Instalaciones eléctricas', 'salida'], ['Salida de contacto GFCI (baño o cocina)', 'Instalaciones eléctricas', 'salida'],
   ['Salida de apagador sencillo', 'Instalaciones eléctricas', 'salida'], ['Salida de apagador de escalera', 'Instalaciones eléctricas', 'salida'],
@@ -58,7 +58,7 @@ const CONCEPTOS_BASICOS = [
   ['Cambio de contactos y apagadores (solo mecanismos)', 'Instalaciones eléctricas', 'pza'], ['Cambio de luminarias', 'Instalaciones eléctricas', 'pza'],
   ['Mano de obra de electricista por jornal', 'Instalaciones eléctricas', 'jornal'],
   /* Instalaciones hidráulicas y sanitarias */
-  ['Salida hidráulica', 'Instalaciones hidráulicas y sanitarias', 'pza'], ['Salida sanitaria o drenaje', 'Instalaciones hidráulicas y sanitarias', 'pza'],
+  ['Salida hidráulica', 'Instalaciones hidráulicas y sanitarias', 'salida'], ['Salida sanitaria o drenaje', 'Instalaciones hidráulicas y sanitarias', 'salida'],
   ['Mueble de baño (suministro e instalación)', 'Instalaciones hidráulicas y sanitarias', 'pza'],
   ['Tubería de agua fría (CPVC o cobre)', 'Instalaciones hidráulicas y sanitarias', 'm'], ['Tubería de agua caliente', 'Instalaciones hidráulicas y sanitarias', 'm'],
   ['Tubería de drenaje PVC', 'Instalaciones hidráulicas y sanitarias', 'm'], ['Instalación de WC', 'Instalaciones hidráulicas y sanitarias', 'pza'],
@@ -71,7 +71,7 @@ const CONCEPTOS_BASICOS = [
   ['Prueba de hermeticidad', 'Instalaciones hidráulicas y sanitarias', 'servicio'],
   /* Plafones */
   ['Plafón de tablaroca', 'Plafones', 'm2'], ['Plafón de PVC', 'Plafones', 'm2'], ['Plafón reticular', 'Plafones', 'm2'],
-  ['Moldura o cornisa', 'Plafones', 'm'], ['Cejas o tragaluz de tablaroca', 'Plafones', 'm'], ['Muro divisorio de tablaroca', 'Plafones', 'm2'],
+  ['Moldura o cornisa', 'Plafones', 'm'], ['Cejas o tragaluz de tablaroca', 'Plafones', 'm'],
   /* Carpintería */
   ['Puerta de madera', 'Carpintería', 'pza'], ['Closet o mueble de cocina', 'Carpintería', 'lote'], ['Cocina integral', 'Carpintería', 'm'],
   ['Closet por metro lineal', 'Carpintería', 'm'], ['Puerta de tambor', 'Carpintería', 'pza'], ['Marco de puerta', 'Carpintería', 'pza'],
@@ -451,6 +451,9 @@ async function vistaPartida(id) {
           <p class="muted small">Los precios los capturas tú. Déjalos vacíos si todavía no los sabes.</p>
           ${campoTexto('notas', 'Notas (opcional)', pt.notas, 2)}
         </fieldset>
+        <div class="actions danger-zone">
+          <button type="button" class="btn danger-outline" id="eliminar-partida">Eliminar concepto</button>
+        </div>
       </form>
 
       <aside class="col-side">
@@ -467,7 +470,6 @@ async function vistaPartida(id) {
         <div class="card acciones-foto">
           <button type="button" class="btn" id="al-catalogo">Guardar en el catálogo</button>
           <button type="button" class="btn" id="duplicar">Duplicar concepto</button>
-          <button type="button" class="btn danger-outline" id="eliminar-partida">Eliminar concepto</button>
         </div>
       </aside>
     </div>`;
@@ -629,6 +631,7 @@ async function pestanaPresupuesto(p) {
           <small class="err" id="e-indirectos"></small>
           <div class="res res-input"><label for="f-utilidad">Utilidad</label><span class="pct"><input id="f-utilidad" inputmode="decimal" autocomplete="off" value="${esc(pr.utilidad)}"><em>%</em></span><strong id="t-uti">—</strong></div>
           <small class="err" id="e-utilidad"></small>
+          <p class="warn" id="aviso-sin-utilidad" hidden></p>
           <div class="res res-fuerte"><span>Subtotal</span><strong id="t-sub">—</strong></div>
           <div class="res res-input"><span class="iva-sw"><button type="button" role="switch" class="switch" id="sw-iva" aria-checked="${pr.aplicarIva}" aria-label="Aplicar IVA"><span class="knob"></span></button><label id="l-iva" for="f-iva">IVA</label></span>
             <span class="pct"><input id="f-iva" inputmode="decimal" autocomplete="off" value="${esc(pr.iva)}"><em>%</em></span><strong id="t-iva">—</strong></div>
@@ -655,6 +658,10 @@ async function pestanaPresupuesto(p) {
     $('#t-total').textContent = formatoMXN(t.total);
     $('#l-iva').textContent = pr.aplicarIva ? 'IVA aplicado' : 'IVA (no aplicado)';
     $('#ayuda-iva').textContent = pr.aplicarIva ? '' : 'El IVA no se suma al total hasta que lo actives y confirmes.';
+    const sinInd = !(Number(pr.indirectos) > 0), sinUti = !(Number(pr.utilidad) > 0), av = $('#aviso-sin-utilidad');
+    av.hidden = !(t.directo > 0 && (sinInd || sinUti));
+    av.textContent = sinInd && sinUti ? 'Indirectos y utilidad están en 0 %: estás cotizando al costo, sin ganar nada. Pon tus porcentajes aquí o en Ajustes para los presupuestos nuevos.'
+      : sinUti ? 'La utilidad está en 0 %: este presupuesto no te deja ganancia.' : 'Los indirectos están en 0 %: gasolina, herramienta y gastos de oficina no están cubiertos.';
   };
   enlazarCampo('indirectos', leerPorcentaje, v => { pr.indirectos = v == null ? 0 : v; }, { alCambiar: () => { recalcular(); guardar(); } });
   enlazarCampo('utilidad', leerPorcentaje, v => { pr.utilidad = v == null ? 0 : v; }, { alCambiar: () => { recalcular(); guardar(); } });

@@ -3,7 +3,7 @@
 Aplicación web progresiva (PWA) para levantamientos de obra y remodelación.
 Funciona sin internet y guarda los datos solo en el dispositivo.
 
-**Versión:** 1.11.0 (Etapa 19: ver reporte semanal)
+**Versión:** 1.12.0 (arreglos de la revisión de diciembre 2026)
 
 **Documentación:** [GUIA.md](GUIA.md) (cómo usar la app y hacer copias de seguridad) · [PRUEBAS.md](PRUEBAS.md) (qué se probó, qué falta probar en la tablet)
 
@@ -15,16 +15,17 @@ Funciona sin internet y guarda los datos solo en el dispositivo.
 - Borrador automático del formulario de proyecto nuevo.
 - Espacios por proyecto: rectangulares o irregulares (tramos que suman o restan).
 - Unidades: metros, centímetros y pies (todo se convierte a metros antes de calcular).
-- Superficie de piso, perímetro y superficie bruta de muros.
+- Superficie de piso, perímetro y superficie de muros: bruta y neta (descontando las puertas y ventanas que captures en el espacio).
+- Al cambiar la unidad de un espacio (m, cm, pies) las medidas se convierten solas: 4 m pasan a 400 cm.
 - Fotos: tomar con la cámara o elegir de la galería, comprimidas (máx. 1600 px) y asociadas a un proyecto y a un espacio, con descripción y tipo (general, daño, acabado, instalación).
 - Dibujo de medidas sobre cada foto (líneas con su valor y notas de texto, 4 colores, mover, ajustar extremos, deshacer). La foto original no cambia; se puede guardar o compartir una imagen con las medidas dibujadas.
 - Catálogo de conceptos con **tus propios precios** (material y mano de obra por unidad). ObraPro no trae precios: solo ofrece una lista de conceptos básicos, sin precios, para llenar.
 - Conceptos de cada proyecto con cantidad **medida, estimada o confirmada** (la medida se toma de un espacio: piso, muros o perímetro, y avisa si luego cambia), desperdicio solo sobre el material y subtotal.
 - Presupuesto: materiales, mano de obra, costo directo, indirectos y utilidad (porcentajes configurables), IVA que **no se suma sin que lo confirmes**, total estimado en MXN, notas, vigencia y condiciones.
 - Listas de materiales (con desperdicio) y de mano de obra, en PDF, copiadas o compartidas como texto.
-- Seguimiento de obra: estado del proyecto, pagos recibidos, gastos reales, utilidad a la fecha y bitácora con fotos de avance (pestaña Obra).
-- Reporte en PDF: eliges qué **espacios** y qué contenido incluir (fotos con las medidas dibujadas, conceptos, presupuesto, recuadros de firma). Lleva tus datos, logo y firma (se capturan en Ajustes) y la firma del cliente tomada en la tablet con la fecha. Se genera con la ventana de impresión del navegador: elige "Guardar como PDF".
-- Guardado automático en el dispositivo (IndexedDB) y copia de seguridad que incluye fotos, catálogo, conceptos, presupuestos, logo y firmas (descargar, compartir, restaurar).
+- Seguimiento de obra: estado del proyecto, pagos recibidos, gastos reales, utilidad a la fecha y bitácora con fotos de avance (pestaña Obra). La utilidad a la fecha no cuenta el IVA cobrado (es del SAT) ni lo que el cliente pagó de más; si un pago pasa del presupuesto, la app avisa antes de guardarlo.
+- Reporte en PDF: para el cliente muestra cada concepto con su importe (indirectos y utilidad ya repartidos) y el subtotal, IVA y total; tus costos (material, mano de obra, indirectos y utilidad) solo salen si marcas "Mostrar mis costos". Eliges qué **espacios** y qué contenido incluir (fotos con las medidas dibujadas, conceptos, presupuesto, recuadros de firma). Lleva tus datos, logo y firma (se capturan en Ajustes) y la firma del cliente tomada en la tablet con la fecha. Se genera con la ventana de impresión del navegador: elige "Guardar como PDF".
+- Guardado automático en el dispositivo (IndexedDB) y copia de seguridad (con aviso en Proyectos cuando hay cambios sin copia y botón para mandarla a Drive o correo) que incluye fotos, catálogo, conceptos, presupuestos, logo y firmas (descargar, compartir, restaurar).
 - Funcionamiento sin conexión (Service Worker).
 - Pantalla de bienvenida con el logo (toca para saltarla) y paleta tomada del logo: grafito cálido y bronce `#9f7a5a`.
 - Tipografía Lato (incluida en la app), adaptable a celular y tablet, con animaciones suaves que se desactivan
@@ -88,9 +89,15 @@ Solo el código de la app es público.
 - Mano de obra de un concepto = cantidad × precio de mano de obra
 - Costo directo = suma de los subtotales
 - Indirectos = costo directo × %
-- Utilidad = (costo directo + indirectos) × %
+- Utilidad = (costo directo + indirectos) × %  (la app avisa si indirectos o utilidad están en 0 %)
 - Subtotal = costo directo + indirectos + utilidad
 - IVA = subtotal × %, solo si el usuario lo activa y lo confirma
 - Total estimado = subtotal + IVA
 
 Todos los importes se calculan en centavos enteros y se redondean a centavos.
+
+## Utilidad a la fecha (pestaña Obra)
+
+- Cobrado válido = lo cobrado, sin lo que pase del total del presupuesto (eso se le debe al cliente)
+- IVA cobrado = cobrado válido × IVA / (100 + IVA), solo si el presupuesto lleva IVA
+- Utilidad a la fecha = cobrado válido − IVA cobrado − gastado
