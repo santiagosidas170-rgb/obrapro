@@ -90,6 +90,24 @@ async function pestanaObra(p) {
   const bitacora = mov.filter(m => m.tipo === 'bitacora').sort(ord);
   const r = resumenObra({ total: tp.total, costoDirecto: tp.costoDirecto, pagos, gastos, iva: tp.iva || 0 });
   const signo = c => (c < 0 ? '−' : '') + formatoPesos(Math.abs(c));
+  /* Gasto comparado con el avance de la obra (pestaña Avances), no solo con el total. */
+  const etapasAv = (p.avances && Array.isArray(p.avances.etapas)) ? p.avances.etapas : [];
+  const avance = etapasAv.length ? avanceGeneral(etapasAv) : null;
+  const ga = gastoContraAvance({ costoDirecto: tp.total != null ? tp.costoDirecto : 0, gastado: r.gastado, avance });
+  const pctT = x => String(+(+x).toFixed(1)) + ' %';
+  const filaGasto = ga.estado === 'pasado'
+    ? `<div id="ob-gasto-avance"><dt>Ya gastaste más que el costo presupuestado</dt><dd class="mal">${formatoPesos(ga.exceso)}</dd></div>`
+    : ga.estado === 'bien'
+      ? `<div id="ob-gasto-avance"><dt>Gasto acorde al avance: llevas ${pctT(ga.pctGastado)} del costo y la obra va en ${pctT(ga.avance)}</dt><dd class="ok">${formatoPesos(r.gastado)}</dd></div>`
+      : ga.estado === 'rapido'
+        ? `<div id="ob-gasto-avance"><dt>Gastas más rápido que el avance: llevas ${pctT(ga.pctGastado)} del costo y la obra va en ${pctT(ga.avance)}. Es normal si compraste material por adelantado.</dt><dd class="aviso">${formatoPesos(r.gastado)}</dd></div>`
+        : ga.estado === 'sinAvance'
+          ? `<div id="ob-gasto-avance"><dt>Llevas ${pctT(ga.pctGastado)} del costo presupuestado. Captura el avance en <a href="#/proyecto/${p.id}/avances">Avances</a> para saber si vas bien.</dt><dd>${formatoPesos(r.gastado)}</dd></div>`
+          : '';
+  /* Anticipo sugerido con el % del contrato. */
+  const pctAnt = p.contrato && p.contrato.cliente && p.contrato.cliente.anticipo !== '' && p.contrato.cliente.anticipo != null
+    ? Math.max(0, Math.min(100, Number(p.contrato.cliente.anticipo) || 0)) : 50;
+  const anticipoSugerido = tp.total != null && pctAnt > 0 ? Math.round(tp.total * pctAnt / 100) : null;
 
   const filaMov = m => m.tipo === 'pago'
     ? `<button class="fila-mov" data-id="${m.id}"><span class="fm-main"><strong>${esc(textoDe(CONCEPTOS_PAGO, m.concepto))}</strong>
@@ -115,7 +133,7 @@ async function pestanaObra(p) {
           ${r.porCobrar != null ? `<div><dt>${r.porCobrar < 0 ? 'Cobrado de más' : 'Por cobrar'}</dt><dd>${formatoPesos(Math.abs(r.porCobrar))}</dd></div>` : ''}
           <div><dt>Gastado</dt><dd>${formatoPesos(r.gastado)}</dd></div>
           ${tp.total != null && tp.costoDirecto ? `<div><dt>Costo directo presupuestado</dt><dd>${formatoPesos(tp.costoDirecto)}</dd></div>` : ''}
-          ${r.diferenciaCosto != null ? `<div><dt>${r.diferenciaCosto >= 0 ? 'Llevas gastado menos que el costo presupuestado' : 'Ya gastaste más que el costo presupuestado'}</dt><dd class="${r.diferenciaCosto >= 0 ? 'ok' : 'mal'}">${formatoPesos(Math.abs(r.diferenciaCosto))}</dd></div>` : ''}
+          ${filaGasto}
           ${r.ivaCobrado ? `<div><dt>IVA incluido en lo cobrado (es del SAT, no es ganancia)</dt><dd>${formatoPesos(r.ivaCobrado)}</dd></div>` : ''}
           ${r.pagoDeMas ? `<div><dt>Pagado de más por el cliente (se le debe)</dt><dd class="mal">${formatoPesos(r.pagoDeMas)}</dd></div>` : ''}
           <div class="total"><dt>Utilidad a la fecha (${r.ivaCobrado || r.pagoDeMas ? 'cobrado sin IVA ni pagos de más − gastado' : 'cobrado − gastado'})</dt><dd class="${r.utilidadReal >= 0 ? 'ok' : 'mal'}">${signo(r.utilidadReal)}</dd></div>
@@ -185,10 +203,19 @@ async function pestanaObra(p) {
     { k: 'proveedor', t: 'Proveedor o persona', tipo: 'text' }];
   const editar = async (tipo, existente) => {
     const esPago = tipo === 'pago';
+    const primerPago = esPago && !existente && !pagos.length;
+    let campos = esPago ? camposPago : camposGasto;
+    const valores = existente || { fecha: hoy(), concepto: pagos.length ? 'estimacion' : 'anticipo', metodo: 'transferencia', categoria: 'material' };
+    if (esPago && !existente) {
+      const ayuda = primerPago && anticipoSugerido ? `Sugerido: anticipo de ${String(pctAnt)} % del total (${formatoPesos(anticipoSugerido)}), según el contrato. Cámbialo si recibiste otra cantidad.`
+        : r.porCobrar > 0 ? `Por cobrar: ${formatoPesos(r.porCobrar)}.` : '';
+      if (primerPago && anticipoSugerido) valores.monto = anticipoSugerido;
+      if (ayuda) campos = campos.map(c => c.k === 'monto' ? Object.assign({}, c, { ayuda }) : c);
+    }
     const v = await formularioMov({
       titulo: existente ? (esPago ? 'Editar pago' : 'Editar gasto') : (esPago ? 'Registrar pago' : 'Registrar gasto'),
-      campos: esPago ? camposPago : camposGasto,
-      valores: existente || { fecha: hoy(), concepto: pagos.length ? 'estimacion' : 'anticipo', metodo: 'transferencia', categoria: 'material' },
+      campos,
+      valores,
       puedeEliminar: !!existente
     });
     if (v === null) return;

@@ -6,7 +6,7 @@ Se corren con `bash pruebas/ejecutar.sh` (necesita Node.js, Playwright con Chrom
 
 | Archivo | Comprobaciones | Qué cubre |
 | --- | --- | --- |
-| `test_calc.js` | 90 | Fórmulas: superficies (rectangular, irregular, cm, pies), perímetro, muros, dinero en centavos, desperdicio, indirectos, utilidad, IVA, lectura de precios y porcentajes, resumen de cobros y gastos, listas de materiales y de mano de obra. |
+| `test_calc.js` | 143 | Fórmulas: superficies (rectangular, irregular, cm, pies), perímetro, muros, dinero en centavos, desperdicio, indirectos, utilidad, IVA, lectura de precios y porcentajes, resumen de cobros y gastos, listas de materiales y de mano de obra, materiales por presentación (cubetas, bultos), varias medidas sumadas, gasto contra avance y etapas con peso del presupuesto. |
 | `e2e.js` | 31 | Proyectos, espacios, validaciones, borrador, archivar, eliminar en cascada, copia y restauración básica, sin conexión. |
 | `design.js` | 36 | Diseño, responsive, animaciones, íconos, manifiesto y caché del Service Worker. |
 | `splash.js` | 22 | Pantalla de bienvenida y logo. |
@@ -25,6 +25,10 @@ Se corren con `bash pruebas/ejecutar.sh` (necesita Node.js, Playwright con Chrom
 | `tabla-ancho.js` | 12 | La tabla de conceptos cabe completa en cada tamaño de pantalla. |
 
 **Total: 694 comprobaciones, todas correctas** en la última corrida.
+
+### Versión 1.13.0
+
+Las pruebas de navegador (`listas-test.js`, `presupuesto-test.js`, `seguimiento-test.js`) se ajustaron a los cambios, pero no se pudieron correr porque Chromium no se pudo instalar en el equipo de desarrollo. En su lugar se corrió una prueba que abre la app completa en un navegador simulado (jsdom) con una obra de ejemplo: **54 de 54 revisiones correctas** (corrección del catálogo viejo, varias medidas, lista para comprar, etapas con peso, gasto contra avance, anticipo, forma de pago y fechas del contrato, reporte y PDFs).
 
 ### Problemas que las pruebas encontraron y se corrigieron
 
@@ -52,6 +56,8 @@ Todo lo que depende del equipo real. Esta lista es para revisarla en la Huawei M
 - [ ] Registrar un pago y un gasto con el teclado físico y revisar que el resumen cuadre con tus cuentas.
 - [ ] Crear una entrada de bitácora con una foto tomada con la cámara.
 - [ ] Abrir la pestaña Listas, descargar el PDF de materiales y mandar la lista por WhatsApp con Compartir o Copiar texto.
+- [ ] (1.13.0) En un concepto, tocar las medidas de dos espacios y revisar la suma; anotar *Materiales que se compran* y ver las cubetas en *Para comprar en la tienda*.
+- [ ] (1.13.0) Revisar que un catálogo guardado de antes conserve tus precios después de actualizar.
 - [ ] Girar la tablet (vertical y horizontal) y revisar que nada se corte.
 - [ ] Actualización: publicar una versión nueva y confirmar que la tablet la toma (versión en Ajustes).
 

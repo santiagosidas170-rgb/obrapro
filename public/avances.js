@@ -5,7 +5,8 @@
    Datos en p.avances = { etapas:[{id,nombre,pct,peso,inicio,fin,nota}], semanas:[{id,lunes,nota,general,etapas:[{id,nombre,pct,peso}]}] } */
 'use strict';
 
-const ETAPAS_SUGERIDAS = ['Preparación y protección', 'Tablaroca', 'Impermeabilización', 'Resane y sellador', 'Pintura', 'Limpieza y entrega'];
+/* Solo si el proyecto aún no tiene conceptos; con conceptos, las etapas salen del presupuesto. */
+const ETAPAS_SUGERIDAS = ['Preparación y protección', 'Tablaroca', 'Electricidad', 'Resane y sellador', 'Pintura', 'Limpieza y entrega'];
 
 function datosAvances(p) {
   const a = p.avances = p.avances || {};
@@ -85,6 +86,8 @@ async function pestanaAvances(p) {
   const a = datosAvances(p);
   const guardar = async () => { p.actualizado = ahora(); await dbGuardar('proyectos', p); };
   const g = avanceGeneral(a.etapas), hist = historialSemanas(a.semanas).reverse();
+  const pesoTotal = a.etapas.reduce((x, e) => x + (Number(e.peso) > 0 ? Number(e.peso) : 1), 0);
+  const pesoPct = e => pesoTotal ? (Number(e.peso) > 0 ? Number(e.peso) : 1) * 100 / pesoTotal : 0;
   const bar = pc => `<span class="barra-av" role="img" aria-label="${pctTxt(pc)}"><span style="width:${Math.max(0, Math.min(100, pc))}%"></span></span>`;
 
   cuerpo.innerHTML = `
@@ -105,13 +108,13 @@ async function pestanaAvances(p) {
       <h3>Etapas (${a.etapas.length})</h3>
       ${a.etapas.length ? a.etapas.map(e => `
         <div class="av-etapa" data-id="${e.id}">
-          <div class="av-fila"><strong>${esc(e.nombre)}</strong><span class="badge">${estadoEtapa(e.pct)}</span></div>
+          <div class="av-fila"><strong>${esc(e.nombre)}</strong><span class="av-peso small muted">pesa ${pctTxt(pesoPct(e))}</span><span class="badge">${estadoEtapa(e.pct)}</span></div>
           <div class="av-fila">${bar(e.pct)}<span class="av-n">${pctTxt(e.pct)}</span></div>
           ${e.inicio || e.fin || e.nota ? `<small class="muted">${esc([e.inicio ? fecha(e.inicio) : '', e.fin ? fecha(e.fin) : ''].filter(Boolean).join(' → '))}${e.nota ? (e.inicio || e.fin ? ' · ' : '') + esc(e.nota) : ''}</small>` : ''}
           <div class="av-chips">${[0, 25, 50, 75, 100].map(n => `<button class="btn chip${Math.round(e.pct) === n ? ' on' : ''}" data-set="${n}">${n} %</button>`).join('')}
             <button class="btn" data-editar>Editar</button></div>
         </div>`).join('')
-        : '<p class="muted">Aún no hay etapas. Agrega las tuyas o carga las sugeridas y ajústalas.</p>'}
+        : '<p class="muted">Aún no hay etapas. Agrega las tuyas o carga las sugeridas: salen de las categorías de tus conceptos y cada una pesa según lo que vale en el presupuesto.</p>'}
       <div class="actions">
         <button class="btn primary" id="av-agregar">+ Agregar etapa</button>
         ${a.etapas.length ? '' : '<button class="btn" id="av-sugeridas">Cargar etapas sugeridas</button>'}
@@ -132,7 +135,7 @@ async function pestanaAvances(p) {
     for (;;) {
       const r = await formularioMov({ titulo: e ? 'Editar etapa' : 'Agregar etapa', puedeEliminar: !!e, textoGuardar: 'Guardar', valores,
         campos: [{ k: 'nombre', t: 'Nombre de la etapa', req: true }, { k: 'pct', t: 'Avance (0 a 100 %)' },
-          { k: 'peso', t: 'Peso en el avance general', ayuda: '1 = normal. Pon 2 si esta etapa pesa el doble que las demás.' },
+          { k: 'peso', t: 'Peso en el avance general', ayuda: 'Las etapas cargadas de tus conceptos traen el % que valen en el presupuesto. Un número más alto pesa más.' },
           { k: 'inicio', t: 'Inicio', tipo: 'date' }, { k: 'fin', t: 'Terminar el', tipo: 'date' }, { k: 'nota', t: 'Nota' }] });
       if (!r) return null; if (r === 'eliminar') return r; valores = r;
       const pc = r.pct === '' ? 0 : leerNum(r.pct), pe = r.peso === '' ? 1 : leerNum(r.peso);
@@ -149,8 +152,12 @@ async function pestanaAvances(p) {
   });
   const sug = $('#av-sugeridas');
   if (sug) sug.addEventListener('click', async () => {
-    for (const n of ETAPAS_SUGERIDAS) a.etapas.push({ id: nuevoId(), nombre: n, pct: 0, peso: 1, inicio: '', fin: '', nota: '' });
+    const partidas = await dbPorProyecto('partidas', p.id);
+    const deConceptos = etapasDesdePartidas(partidas, typeof CATEGORIAS_CONCEPTO !== 'undefined' ? CATEGORIAS_CONCEPTO : []);
+    if (deConceptos.length) for (const e of deConceptos) a.etapas.push({ id: nuevoId(), nombre: e.nombre, pct: 0, peso: e.peso, inicio: '', fin: '', nota: '' });
+    else for (const n of ETAPAS_SUGERIDAS) a.etapas.push({ id: nuevoId(), nombre: n, pct: 0, peso: 1, inicio: '', fin: '', nota: '' });
     await guardar(); pestanaAvances(p);
+    aviso(deConceptos.length ? 'Etapas cargadas de tus conceptos, con su peso según el presupuesto.' : 'Etapas sugeridas cargadas. Ajústalas a tu obra.');
   });
   $$('.av-etapa').forEach(el => {
     const e = a.etapas.find(x => x.id === el.dataset.id);

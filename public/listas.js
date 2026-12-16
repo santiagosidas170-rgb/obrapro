@@ -38,15 +38,23 @@ function prepararLista(tipo, L, grupo, nombreEsp) {
   return { mat, grupos, total: mat ? L.totalMateriales : L.totalManoObra };
 }
 
-function textoLista(p, prep) {
+/* Texto de una línea de compra: "3 cubeta de 19 L" (cantidad redondeada hacia arriba). */
+const compraTxt = m => `${m.comprar} ${m.unidad || 'pza'}`;
+
+function textoLista(p, prep, compras) {
   const out = [`${prep.mat ? 'LISTA DE MATERIALES' : 'LISTA DE MANO DE OBRA'} - ${p.nombre}`];
   if (p.cliente) out.push('Cliente: ' + p.cliente);
   out.push('Fecha: ' + fecha(hoy()), '');
+  if (prep.mat && compras && compras.lista.length) {
+    out.push('[PARA COMPRAR]');
+    for (const m of compras.lista) out.push(`• ${m.nombre} - ${compraTxt(m)}`);
+    out.push('');
+  }
   for (const g of prep.grupos) {
     out.push(`[${g.titulo}]`);
     for (const l of g.filas) {
       const partes = [l.descripcion + (l.sub ? ` (${l.sub})` : '')];
-      out.push('• ' + partes[0] + ' - ' + (prep.mat ? 'Comprar: ' + l.comprarTxt : l.cantidadTxt) + ' - ' + l.costoTxt);
+      out.push('• ' + partes[0] + ' - ' + (prep.mat ? 'Cantidad: ' + l.comprarTxt : l.cantidadTxt) + ' - ' + l.costoTxt);
     }
     out.push('Subtotal: ' + g.totalTxt, '');
   }
@@ -80,6 +88,18 @@ async function pestanaListas(p) {
 
   const L = listasObra(partidas);
   const prep = prepararLista(cfg.tipo, L, cfg.grupo, nombreEsp);
+  const compras = compraMateriales(partidas);
+  const faltan = compras.sinDesglose;
+  const bloqueCompras = prep.mat ? `
+    <section class="card lista-compras" id="ls-compras">
+      <h3>Para comprar en la tienda</h3>
+      ${compras.lista.length ? compras.lista.map(m => `<div class="fila-compra">
+          <span><strong>${esc(m.nombre)}</strong><small>Para: ${esc(m.conceptos.join(', '))}</small></span>
+          <span class="fc-cant"><strong>${esc(compraTxt(m))}</strong><small>se necesitan ${esc(num(m.necesario))}</small></span></div>`).join('')
+        : '<p class="muted">Todavía ningún concepto dice qué material se compra.</p>'}
+      ${faltan.length ? `<p class="small muted" id="ls-sin-desglose">${faltan.length} concepto(s) sin materiales de compra: ${esc(faltan.slice(0, 4).map(x => x.descripcion || 'Sin nombre').join(', '))}${faltan.length > 4 ? '…' : ''}.
+        Abre el concepto y llena "Materiales que se compran" para verlos aquí en cubetas, hojas o piezas. Si lo guardas en el catálogo, ya sale en tus siguientes obras.</p>` : ''}
+    </section>` : '';
   const sinPrecio = partidas.filter(x => !(x.precioMaterial > 0) && !(x.precioManoObra > 0)).length;
   const sinCantidad = partidas.filter(x => !(Number(x.cantidad) > 0)).length;
   const estimadas = partidas.filter(x => x.tipoCantidad === 'estimada').length;
@@ -97,13 +117,15 @@ async function pestanaListas(p) {
         <select id="ls-grupo" aria-label="Agrupar la lista">${GRUPOS_LISTA.map(([k, t]) => `<option value="${k}"${k === cfg.grupo ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
     </div>
     ${avisos.length ? `<div class="banner" id="ls-avisos">Ojo: ${esc(avisos.join(' · '))}.</div>` : ''}
+    ${bloqueCompras}
     <section class="card" id="ls-lista">
+      ${prep.mat ? '<h3>Costo de materiales por concepto</h3>' : ''}
       ${prep.grupos.length ? prep.grupos.map(g => `
         <div class="grupo-lista">
           <h3>${esc(g.titulo)} <small>${esc(g.totalTxt)}</small></h3>
           ${g.filas.map(l => `<a class="fila-lista" href="#/partida/${l.f.id}">
             <span class="fl-main"><strong>${esc(l.descripcion)}</strong>${l.sub ? `<small>${esc(l.sub)}</small>` : ''}</span>
-            <span class="fl-cant">${prep.mat ? `<small>Comprar</small><strong>${esc(l.comprarTxt)}</strong>${l.f.sinCantidad ? '' : `<small>(${esc(l.cantidadTxt)} + desperdicio)</small>`}` : `<strong>${esc(l.cantidadTxt)}</strong>`}</span>
+            <span class="fl-cant">${prep.mat ? `<small>Cantidad</small><strong>${esc(l.comprarTxt)}</strong>${l.f.sinCantidad || !(l.f.desperdicio > 0) ? '' : `<small>(${esc(l.cantidadTxt)} + desperdicio)</small>`}` : `<strong>${esc(l.cantidadTxt)}</strong>`}</span>
             <span class="fl-costo">${esc(l.costoTxt)}</span></a>`).join('')}
         </div>`).join('')
       : `<p class="muted">Ningún concepto de este proyecto lleva ${prep.mat ? 'material' : 'mano de obra'}.</p>`}
@@ -119,16 +141,16 @@ async function pestanaListas(p) {
   const guardar = () => { p.actualizado = ahora(); return dbGuardar('proyectos', p); };
   $$('.seg').forEach(b => b.addEventListener('click', async () => { cfg.tipo = b.dataset.tipo; await guardar(); pestanaListas(p); }));
   $('#ls-grupo').addEventListener('change', async e => { cfg.grupo = e.target.value; await guardar(); pestanaListas(p); });
-  $('#ls-copiar').addEventListener('click', async () => aviso(await copiarTexto(textoLista(p, prep)) ? 'Lista copiada. Pégala en WhatsApp o en un mensaje.' : 'No se pudo copiar. Usa Descargar PDF.', ''));
+  $('#ls-copiar').addEventListener('click', async () => aviso(await copiarTexto(textoLista(p, prep, compras)) ? 'Lista copiada. Pégala en WhatsApp o en un mensaje.' : 'No se pudo copiar. Usa Descargar PDF.', ''));
   const comp = $('#ls-compartir');
   if (comp) comp.addEventListener('click', async () => {
-    try { await navigator.share({ title: `${prep.mat ? 'Lista de materiales' : 'Lista de mano de obra'} - ${p.nombre}`, text: textoLista(p, prep) }); }
+    try { await navigator.share({ title: `${prep.mat ? 'Lista de materiales' : 'Lista de mano de obra'} - ${p.nombre}`, text: textoLista(p, prep, compras) }); }
     catch (e) { if (e.name !== 'AbortError') aviso('No se pudo compartir: ' + e.message, 'error'); }
   });
   $('#ls-pdf').addEventListener('click', async e => {
     const b = e.currentTarget; b.disabled = true; const t0 = b.textContent; b.textContent = 'Preparando PDF…';
     try {
-      const archivo = await generarPDFLista(p, cfg.tipo, prep.grupos, formatoPesos(prep.total));
+      const archivo = await generarPDFLista(p, cfg.tipo, prep.grupos, formatoPesos(prep.total), compras);
       descargarArchivo(archivo); aviso('Descargando ' + archivo.name + '. Búscalo en la carpeta Descargas.');
     } catch (err) { console.error(err); aviso('No se pudo crear el PDF: ' + err.message, 'error'); }
     b.disabled = false; b.textContent = t0;

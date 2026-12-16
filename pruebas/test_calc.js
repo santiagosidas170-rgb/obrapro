@@ -146,5 +146,64 @@ eq('concepto sin precios queda marcado', LL.materiales[2].sinPrecio, true);
 eq('concepto sin cantidad queda marcado', LL.materiales[3].sinCantidad, true);
 eq('los totales de las listas suman el costo directo del presupuesto', LL.totalMateriales + LL.totalManoObra, c.calcularPresupuesto(LP,{indirectos:0,utilidad:0,aplicarIva:false,iva:0}).directo);
 eq('proyecto sin conceptos: listas vacías', JSON.stringify(c.listasObra([])), JSON.stringify({materiales:[],manoObra:[],totalMateriales:0,totalManoObra:0}));
+
+// ---- v1.13: lista de compras en unidades de tienda ----
+const CP = [
+  { id:'a', descripcion:'Pintura muros', cantidad:117, desperdicio:5, precioMaterial:3000, compras:[{nombre:'Pintura vinílica', unidad:'cubeta 19 L', rinde:60}] },
+  { id:'b', descripcion:'Pintura plafón', cantidad:20, desperdicio:0, precioMaterial:3000, compras:[{nombre:'pintura vinílica ', unidad:'Cubeta 19 L', rinde:60}] },
+  { id:'c', descripcion:'Muro tablaroca', cantidad:10, desperdicio:0, precioMaterial:20000, compras:[{nombre:'Hoja de tablaroca', unidad:'hoja', rinde:1.49},{nombre:'Poste', unidad:'pza', rinde:0}] },
+  { id:'d', descripcion:'Sellador', cantidad:50, precioMaterial:1000 },
+  { id:'e', descripcion:'Solo mano de obra', cantidad:3, precioManoObra:5000 },
+  { id:'f', descripcion:'Sin cantidad', cantidad:null, precioMaterial:100, compras:[{nombre:'Clavos', unidad:'kg', rinde:5}] }
+];
+const CM = c.compraMateriales(CP);
+const pint = CM.lista.find(m => m.nombre === 'Pintura vinílica');
+eq('compras: mismo material de dos conceptos se suma (sin importar mayúsculas)', CM.lista.filter(m => m.nombre.toLowerCase().trim() === 'pintura vinílica').length, 1);
+eq('compras: necesario = (117×1.05 + 20)/60', pint.necesario, Number(((117*1.05+20)/60).toFixed(4)));
+eq('compras: se redondea hacia arriba una sola vez (2.38 → 3 cubetas)', pint.comprar, 3);
+eq('compras: guarda de qué conceptos sale', pint.conceptos.join('|'), 'Pintura muros|Pintura plafón');
+eq('compras: hojas de tablaroca 10/1.49 → 7', CM.lista.find(m => m.nombre === 'Hoja de tablaroca').comprar, 7);
+eq('compras: material con rinde 0 se ignora', CM.lista.some(m => m.nombre === 'Poste'), false);
+eq('compras: concepto con material y sin desglose queda en la lista aparte', CM.sinDesglose.map(x => x.id).join(','), 'd');
+eq('compras: concepto sin cantidad no suma', CM.lista.some(m => m.nombre === 'Clavos'), false);
+eq('compras: sin conceptos', JSON.stringify(c.compraMateriales([])), JSON.stringify({lista:[], sinDesglose:[]}));
+eq('compras: 120 m² exactos con rinde 60 = 2 (sin cubeta de más)', c.compraMateriales([{descripcion:'x', cantidad:120, precioMaterial:1, compras:[{nombre:'P', unidad:'c', rinde:60}]}]).lista[0].comprar, 2);
+
+// ---- v1.13: cantidad de varias medidas ----
+const ES = [
+  { id:'s1', forma:'rectangular', unidad:'m', largo:5, ancho:4, altura:2.6, aberturas:[{ancho:1.5, alto:1.8, cantidad:1},{ancho:0.9, alto:2.1, cantidad:1}] },
+  { id:'s2', forma:'rectangular', unidad:'m', largo:3.5, ancho:3, altura:2.6 }
+];
+eq('medida plafón = piso', c.valorCampoEspacio(ES[0], 'plafon'), 20);
+eq('muros sala netos', c.valorCampoEspacio(ES[0], 'muros'), 42.21);
+eq('fuentes: dato viejo con un solo origen', c.fuentesPartida({ origen:{espacioId:'s1', campo:'muros'} }).length, 1);
+eq('fuentes: varias', c.fuentesPartida({ origen:null, origenes:[{espacioId:'s1',campo:'muros'},{espacioId:'s2',campo:'muros'}] }).length, 2);
+eq('fuentes: sin medidas', c.fuentesPartida({}).length, 0);
+eq('suma muros sala + comedor', c.cantidadDeFuentes([{espacioId:'s1',campo:'muros'},{espacioId:'s2',campo:'muros'}], ES), c.redondear2(42.21 + 33.8));
+eq('suma muros y plafón de toda la obra', c.cantidadDeFuentes([{espacioId:'s1',campo:'muros'},{espacioId:'s1',campo:'plafon'},{espacioId:'s2',campo:'muros'},{espacioId:'s2',campo:'plafon'}], ES), c.redondear2(42.21 + 20 + 33.8 + 10.5));
+eq('suma con un espacio borrado = null', c.cantidadDeFuentes([{espacioId:'s1',campo:'muros'},{espacioId:'zz',campo:'muros'}], ES), null);
+
+// ---- v1.13: gasto contra avance ----
+eq('gasto: sin gastos', c.gastoContraAvance({ costoDirecto:100000, gastado:0, avance:50 }).estado, 'sinGastos');
+eq('gasto: sin avance capturado no dice "vas bien"', c.gastoContraAvance({ costoDirecto:100000, gastado:30000, avance:null }).estado, 'sinAvance');
+eq('gasto: avance 0 % cuenta como sin avance', c.gastoContraAvance({ costoDirecto:100000, gastado:30000, avance:0 }).estado, 'sinAvance');
+eq('gasto: 48 % gastado con 25 % de avance = más rápido', c.gastoContraAvance({ costoDirecto:2674530, gastado:1285000, avance:25 }).estado, 'rapido');
+eq('gasto: 20 % gastado con 25 % de avance = bien', c.gastoContraAvance({ costoDirecto:100000, gastado:20000, avance:25 }).estado, 'bien');
+eq('gasto: margen de 10 % (27 % con 25 % de avance = bien)', c.gastoContraAvance({ costoDirecto:100000, gastado:27000, avance:25 }).estado, 'bien');
+eq('gasto: más que el costo = pasado', c.gastoContraAvance({ costoDirecto:100000, gastado:120000, avance:90 }).estado, 'pasado');
+eq('gasto: exceso', c.gastoContraAvance({ costoDirecto:100000, gastado:120000, avance:90 }).exceso, 20000);
+eq('gasto: % gastado', c.gastoContraAvance({ costoDirecto:2674530, gastado:1285000, avance:25 }).pctGastado, 48);
+
+// ---- v1.13: etapas desde el presupuesto ----
+const EP = c.etapasDesdePartidas([
+  { categoria:'Pintura', cantidad:100, precioMaterial:3000, precioManoObra:3000 },        // 6,000.00
+  { categoria:'Instalaciones eléctricas', cantidad:4, precioManoObra:50000 },             // 2,000.00
+  { categoria:'Plafones', cantidad:10, precioMaterial:10000, precioManoObra:10000 },      // 2,000.00
+  { categoria:'Pintura', cantidad:0, precioMaterial:100 }
+], ['Plafones', 'Pintura', 'Instalaciones eléctricas']);
+eq('etapas: una por categoría', EP.length, 3);
+eq('etapas: en orden de obra', EP.map(e => e.nombre).join('|'), 'Plafones|Pintura|Electricidad');
+eq('etapas: peso = % del presupuesto', EP.map(e => e.peso).join('|'), '20|60|20');
+eq('etapas: sin precios pesan 1', c.etapasDesdePartidas([{categoria:'Pintura'},{categoria:'Plafones'}], []).map(e => e.peso).join('|'), '1|1');
 console.log(`Pruebas de cálculo: ${ok} correctas, ${fail} fallidas`);
 process.exit(fail?1:0);

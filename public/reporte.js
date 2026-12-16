@@ -407,7 +407,7 @@ async function vistaReporte(id) {
         ${pr.aplicarIva ? fila(`IVA (${pct(pr.iva)} %)`, formatoPesos(t.iva)) : ''}
         ${fila(pr.aplicarIva ? 'Total (MXN)' : 'Total sin IVA (MXN)', formatoPesos(t.total), true)}
       </tbody></table>
-      ${pr.vigencia ? `<p><strong>Vigencia:</strong> ${esc(pr.vigencia)}</p>` : ''}
+      ${pr.vigencia ? `<p><strong>Vigencia:</strong> ${esc(fechaVigencia(pr.vigencia))}</p>` : ''}
       ${pr.notas ? `<p><strong>Notas:</strong> ${parrafos(pr.notas)}</p>` : ''}
       ${pr.condiciones ? `<p><strong>Condiciones:</strong> ${parrafos(pr.condiciones)}</p>` : ''}</section>`;
   }
@@ -430,7 +430,7 @@ async function vistaReporte(id) {
   const f = p.firmaCliente;
   const bloqueFirmas = o.firmas ? `<section class="rp-firmas">
     <div class="rp-firma">${c.firma ? `<img src="${c.firma}" alt="">` : '<div class="espacio"></div>'}<div class="linea"></div>
-      <strong>${esc(p.responsable || c.empresa || 'Responsable')}</strong><span>${esc(c.empresa && p.responsable ? c.empresa : '')}</span></div>
+      <strong>${esc(p.responsable || c.empresa || 'Responsable')}</strong><span>${esc(c.empresa && p.responsable ? c.empresa : 'Contratista')}</span></div>
     <div class="rp-firma">${f && f.img ? `<img src="${f.img}" alt="">` : '<div class="espacio"></div>'}<div class="linea"></div>
       <strong>${esc((f && f.nombre) || p.cliente || 'Cliente')}</strong><span>${f && f.img ? 'Firmó el ' + esc(fecha(f.fecha)) : 'Cliente'}</span></div>
   </section>` : '';
@@ -454,7 +454,7 @@ async function vistaReporte(id) {
     ${htmlCroquis}
     ${detalle ? `<section class="rp-bloque"><h2>Detalle por espacio</h2>${detalle}</section>` : ''}
     ${bloqueConceptos}${bloquePres}${bloquePagos}
-    <p class="small rp-aviso">${esc(AVISO_MEDIDAS)} La superficie de muros es bruta: no descuenta puertas ni ventanas.</p>
+    <p class="small rp-aviso">${esc(AVISO_MEDIDAS)} La superficie de muros ya descuenta las puertas y ventanas que se capturaron.</p>
     ${bloqueFirmas}`;
 
   /* Espera a que carguen las imágenes y habilita el botón */

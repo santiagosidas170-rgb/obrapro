@@ -227,6 +227,88 @@ function listasObra(partidas) {
     totalManoObra: manoObra.reduce((a, f) => a + f.costoManoObra, 0) };
 }
 
+/* ---------- Lista de compras en unidades de tienda (v1.13) ----------
+   Cada concepto puede decir qué se compra para hacerlo: compras = [{ nombre, unidad, rinde }],
+   donde "rinde" es cuánto del concepto cubre una unidad de compra (ej. 1 cubeta rinde 60 m²).
+   Se suma lo de todos los conceptos que usan el mismo material y se redondea hacia arriba
+   UNA sola vez, al final. Los conceptos con material pero sin compras quedan en "sinDesglose". */
+function compraMateriales(partidas) {
+  const mapa = new Map(), sinDesglose = [];
+  for (const p of partidas || []) {
+    const cant = Number(p.cantidad) || 0, desp = Number(p.desperdicio) || 0;
+    const compras = (Array.isArray(p.compras) ? p.compras : []).filter(c => c && String(c.nombre || '').trim() && Number(c.rinde) > 0);
+    const llevaMaterial = p.precioMaterial > 0 || (!(p.precioMaterial > 0) && !(p.precioManoObra > 0));
+    if (!compras.length) { if (llevaMaterial) sinDesglose.push(p); continue; }
+    if (!(cant > 0)) continue;
+    for (const c of compras) {
+      const nombre = String(c.nombre).trim(), unidad = String(c.unidad || '').trim();
+      const k = nombre.toLowerCase() + '|' + unidad.toLowerCase();
+      if (!mapa.has(k)) mapa.set(k, { nombre, unidad, necesario: 0, conceptos: [] });
+      const m = mapa.get(k);
+      m.necesario += cant * (1 + desp / 100) / Number(c.rinde);
+      if (!m.conceptos.includes(p.descripcion || 'Sin nombre')) m.conceptos.push(p.descripcion || 'Sin nombre');
+    }
+  }
+  const lista = Array.from(mapa.values()).map(m => Object.assign(m, {
+    necesario: Number(m.necesario.toFixed(4)), comprar: Math.ceil(Number(m.necesario.toFixed(4)) - 1e-9)
+  })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  return { lista, sinDesglose };
+}
+
+/* ---------- Cantidad tomada de varias medidas (v1.13) ----------
+   campo: piso | plafon | muros | perimetro. El plafón mide lo mismo que el piso. */
+function valorCampoEspacio(e, campo) {
+  if (!e) return null;
+  const c = calcularEspacio(e);
+  const v = campo === 'piso' || campo === 'plafon' ? c.superficie : campo === 'muros' ? c.muros : campo === 'perimetro' ? c.perimetro : null;
+  return v == null ? null : redondear2(v);
+}
+/* Fuentes de la cantidad de un concepto. Los datos viejos guardan una sola en "origen". */
+function fuentesPartida(pt) {
+  if (pt && Array.isArray(pt.origenes) && pt.origenes.length) return pt.origenes;
+  return pt && pt.origen ? [pt.origen] : [];
+}
+/* Suma de las medidas (null si alguna ya no existe). */
+function cantidadDeFuentes(fuentes, espacios) {
+  if (!fuentes.length) return null;
+  let s = 0;
+  for (const f of fuentes) {
+    const v = valorCampoEspacio((espacios || []).find(e => e.id === f.espacioId), f.campo);
+    if (v == null) return null;
+    s += v;
+  }
+  return redondear2(s);
+}
+
+/* ---------- Gasto contra avance (v1.13) ----------
+   Compara lo gastado con lo que tocaría haber gastado según el avance de la obra.
+   estado: sinGastos | sinAvance | bien | rapido | pasado. */
+function gastoContraAvance({ costoDirecto = 0, gastado = 0, avance = null } = {}) {
+  if (!(costoDirecto > 0) || !(gastado > 0)) return { estado: 'sinGastos' };
+  const pctGastado = Math.round(gastado * 1000 / costoDirecto) / 10;
+  if (gastado > costoDirecto) return { estado: 'pasado', pctGastado, exceso: gastado - costoDirecto };
+  if (avance == null || !(avance > 0)) return { estado: 'sinAvance', pctGastado };
+  const esperado = Math.round(costoDirecto * Math.min(100, avance) / 100);
+  return { estado: gastado <= esperado * 1.1 ? 'bien' : 'rapido', pctGastado, esperado, avance };
+}
+
+/* ---------- Etapas sugeridas a partir del presupuesto (v1.13) ----------
+   Una etapa por categoría de los conceptos, con peso = % del costo directo (mínimo 1).
+   orden: lista de categorías en el orden de obra. */
+const NOMBRE_ETAPA = { 'Instalaciones eléctricas': 'Electricidad', 'Instalaciones hidráulicas y sanitarias': 'Plomería' };
+function etapasDesdePartidas(partidas, orden) {
+  const suma = new Map();
+  for (const p of partidas || []) {
+    const cat = p.categoria || 'Otros';
+    suma.set(cat, (suma.get(cat) || 0) + calcularPartida(p).subtotal);
+  }
+  const total = Array.from(suma.values()).reduce((a, b) => a + b, 0);
+  const pos = c => { const i = (orden || []).indexOf(c); return i < 0 ? 999 : i; };
+  return Array.from(suma, ([cat, v]) => ({ categoria: cat, nombre: NOMBRE_ETAPA[cat] || cat,
+    peso: total > 0 ? Math.max(1, Math.round(v * 1000 / total) / 10) : 1 }))
+    .sort((a, b) => pos(a.categoria) - pos(b.categoria));
+}
+
 /* ---------- Seguimiento de obra (Etapa 9) ----------
    Todo en centavos enteros. "total" es el total del presupuesto (null si no hay).
    "iva" es el % de IVA incluido en el total (0 si el presupuesto no lleva IVA).
@@ -314,7 +396,7 @@ function limitesCroquis(cajas) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { listasObra, resumenObra, importesCliente, descuentoAberturas, convertirUnidadEspacio, UNIDADES, redondear2, aMetros, leerNumero, validarMedida, calcularEspacio,
+  module.exports = { compraMateriales, valorCampoEspacio, fuentesPartida, cantidadDeFuentes, gastoContraAvance, etapasDesdePartidas, listasObra, resumenObra, importesCliente, descuentoAberturas, convertirUnidadEspacio, UNIDADES, redondear2, aMetros, leerNumero, validarMedida, calcularEspacio,
     superficieTramo, cajaEspacio, distribuirCroquis, imanCroquis, limitesCroquis, centavos, calcularPartida, calcularPresupuesto, formatoMXN,
     leerDinero, leerPorcentaje, leerCantidad, dineroTxt, formatoPesos };
 }
