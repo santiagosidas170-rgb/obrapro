@@ -23,6 +23,22 @@ function datosContrato(p) {
 
 /* importesCliente(partidas, pr) vive en calc.js: también lo usa el reporte. */
 
+/* Fecha de término según el contrato: inicio + plazo en días naturales. '' si falta algo. */
+function finDeContrato(ct) {
+  const d = Number(ct && ct.plazo);
+  if (!ct || !ct.inicio || !(d > 0)) return '';
+  const [y, m, dd] = ct.inicio.split('-').map(Number), f = new Date(y, m - 1, dd + Math.round(d));
+  return `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}`;
+}
+
+/* Forma de pago propuesta a partir del anticipo, para cuando no hay condiciones en el presupuesto. */
+function formaPagoSugerida(ct, total) {
+  const ant = Math.max(0, Math.min(100, Number(ct.anticipo) || 0));
+  if (!ant || ant >= 100 || !(total > 0)) return '';
+  const mAnt = Math.round(total * ant / 100);
+  return `Anticipo del ${String(ant)} % (${formatoPesos(mAnt)}) al firmar este contrato. El resto (${formatoPesos(total - mAnt)}) contra avance y entrega de los trabajos.`;
+}
+
 function pieYNombre(H, p, titulo) {
   H.paginas.forEach((cv, i) => {
     const x = cv.getContext('2d'); x.font = '400 18px Lato, Arial, sans-serif'; x.fillStyle = '#8a8176';
@@ -95,8 +111,8 @@ async function generarPDFContrato(p) {
   }
   if (ct.formaPago) { H.h4('Forma de pago'); H.parrafo(ct.formaPago); }
   if (ct.garantia) { H.h4('Garantía'); H.parrafo(ct.garantia); }
-  if (pr.vigencia) { H.h4('Vigencia'); H.parrafo(pr.vigencia); }
-  if (pr.condiciones) { H.h4('Condiciones'); H.parrafo(pr.condiciones); }
+  if (pr.vigencia) { H.h4('Vigencia'); H.parrafo(fechaVigencia(pr.vigencia)); }
+  if (pr.condiciones && pr.condiciones.trim() !== (ct.formaPago || '').trim()) { H.h4('Condiciones'); H.parrafo(pr.condiciones); }
   if (ct.notas) { H.h4('Notas'); H.parrafo(ct.notas); }
   H.y += 10;
   H.parrafo('Documento comercial entre las partes. No sustituye asesoría legal.', { px: 19, color: T.gris });
@@ -122,7 +138,8 @@ async function generarPDFOrden(p) {
   H.filaDato('Proyecto', p.nombre); H.filaDato('Dirección', p.direccion); H.filaDato('Responsable', p.responsable || c.empresa);
   H.filaDato('Teléfono del responsable', c.telefono);
   H.filaDato('Trabajador', tr.nombre); H.filaDato('Teléfono', tr.telefono);
-  H.filaDato('Inicio', tr.inicio ? fecha(tr.inicio) : ''); H.filaDato('Terminar el', tr.fin ? fecha(tr.fin) : '');
+  const ini = tr.inicio || ct.inicio, fin = tr.fin || finDeContrato(ct);
+  H.filaDato('Inicio', ini ? fecha(ini) : ''); H.filaDato('Terminar el', fin ? fecha(fin) : '');
 
   H.h2('Pago acordado');
   H.filaDato('Esquema', etiqueta(ESQUEMAS_PAGO_TRAB, tr.esquema));
@@ -154,12 +171,15 @@ async function generarPDFOrden(p) {
   if (tr.conCroquis) { const d = datosCroquis(p, espacios); if (d.cajas.length) croquisEnPDF(H, d); }
 
   if (tr.conMateriales && partidas.length) {
-    const L = listasObra(partidas);
-    if (L.materiales.length) {
+    const L = listasObra(partidas), C = compraMateriales(partidas);
+    const sinDesg = new Set(C.sinDesglose.map(x => x.id));
+    const filasConcepto = L.materiales.filter(f => !C.lista.length || sinDesg.has(f.id));
+    if (C.lista.length || filasConcepto.length) {
       H.h2('Materiales (' + (tr.materiales === 'trabajador' ? 'los pone el trabajador' : 'los pone el contratista') + ')');
       H.tabla([{ t: 'Material', f: .62, neg: true }, { t: 'A comprar', f: .38 }],
-        L.materiales.map(f => [{ t: f.descripcion, sub: f.desperdicio > 0 ? `incluye ${String(+f.desperdicio.toFixed(2))} % de desperdicio` : '' },
-          f.sinCantidad ? '—' : num((f.unidad === 'pza' || f.unidad === 'salida') ? Math.ceil(f.comprar - 1e-9) : f.comprar) + ' ' + unidadTxt(f.unidad)]));
+        C.lista.map(m => [{ t: m.nombre, sub: 'Para: ' + m.conceptos.join(', ') }, `${m.comprar} ${m.unidad || 'pza'}`]).concat(
+        filasConcepto.map(f => [{ t: f.descripcion, sub: f.desperdicio > 0 ? `incluye ${String(+f.desperdicio.toFixed(2))} % de desperdicio` : '' },
+          f.sinCantidad ? '—' : num((f.unidad === 'pza' || f.unidad === 'salida') ? Math.ceil(f.comprar - 1e-9) : f.comprar) + ' ' + unidadTxt(f.unidad)])));
     }
   }
   H.y += 10;
@@ -177,6 +197,16 @@ async function pestanaContrato(p) {
   const d = datosContrato(p), ct = d.cliente, tr = d.trabajador;
   const [partidas, tp] = await Promise.all([dbPorProyecto('partidas', p.id), totalPresupuestoProyecto(p)]);
   const L = listasObra(partidas);
+  const pr = p.presupuesto || {};
+  /* Lo que ya capturaste en otras pestañas pasa solo, una vez: la forma de pago sale de las
+     condiciones del presupuesto, y las fechas de la orden de trabajo del inicio y plazo del contrato. */
+  let cambioInicial = false;
+  if (!ct.formaPago && !ct.formaPagoCopiada && (pr.condiciones || '').trim()) { ct.formaPago = pr.condiciones.trim(); ct.formaPagoCopiada = true; cambioInicial = true; }
+  const autoTr = { inicio: ct.inicio || '', fin: finDeContrato(ct) };
+  if (!tr.inicio && autoTr.inicio) { tr.inicio = autoTr.inicio; cambioInicial = true; }
+  if (!tr.fin && autoTr.fin) { tr.fin = autoTr.fin; cambioInicial = true; }
+  if (cambioInicial) { p.actualizado = ahora(); await dbGuardar('proyectos', p); }
+  const sugerida = formaPagoSugerida(ct, tp.total);
   const campo = (g, k, t, tipo = 'text', extra = '') => `<label class="field"><span>${t}</span>${tipo === 'textarea'
     ? `<textarea data-g="${g}" data-k="${k}" rows="3">${esc((g === 'c' ? ct : tr)[k] || '')}</textarea>`
     : `<input data-g="${g}" data-k="${k}" type="${tipo}" ${extra} value="${esc((g === 'c' ? ct : tr)[k] == null ? '' : (g === 'c' ? ct : tr)[k])}">`}</label>`;
@@ -196,6 +226,8 @@ async function pestanaContrato(p) {
       </div>
       ${campo('c', 'alcance', 'Alcance de los trabajos (si lo dejas vacío se usa la lista de espacios)', 'textarea')}
       ${campo('c', 'formaPago', 'Forma de pago', 'textarea')}
+      <p class="small muted" id="ct-fp-ayuda">${ct.formaPagoCopiada && ct.formaPago === (pr.condiciones || '').trim() ? 'Tomada de las condiciones del presupuesto. Puedes cambiarla aquí.' : ''}</p>
+      <div class="actions tight">${(pr.condiciones || '').trim() ? '<button type="button" class="btn" id="ct-fp-cond">Usar las condiciones del presupuesto</button>' : ''}${sugerida ? '<button type="button" class="btn" id="ct-fp-ant">Escribirla según el anticipo</button>' : ''}</div>
       ${campo('c', 'garantia', 'Garantía', 'textarea')}
       ${campo('c', 'notas', 'Notas', 'textarea')}
       <div class="actions"><button class="btn primary" id="ct-pdf">PDF del contrato (cliente)</button></div>
@@ -208,8 +240,8 @@ async function pestanaContrato(p) {
       <div class="grid2">
         ${campo('t', 'nombre', 'Nombre del trabajador o cuadrilla')}
         ${campo('t', 'telefono', 'Teléfono', 'tel')}
-        ${campo('t', 'inicio', 'Inicio', 'date')}
-        ${campo('t', 'fin', 'Terminar el', 'date')}
+        ${campo('t', 'inicio', 'Inicio (sale del contrato)', 'date')}
+        ${campo('t', 'fin', 'Terminar el (inicio + plazo del contrato)', 'date')}
         <label class="field"><span>Esquema de pago</span><select data-g="t" data-k="esquema">${ESQUEMAS_PAGO_TRAB.map(([k, t]) => `<option value="${k}"${k === tr.esquema ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="field"><span>Monto que se le paga ($)</span><input id="ct-monto" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${montoTxt}"><small class="muted" id="ct-monto-err" role="alert"></small></label>
         <label class="field"><span>Materiales</span><select data-g="t" data-k="materiales">${QUIEN_MATERIALES.map(([k, t]) => `<option value="${k}"${k === tr.materiales ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
@@ -228,10 +260,21 @@ async function pestanaContrato(p) {
       if (el.type === 'checkbox') obj[k] = el.checked;
       else if (el.type === 'number') { const n = parseFloat(el.value); obj[k] = el.value === '' ? '' : (isFinite(n) && n >= 0 ? (k === 'anticipo' ? Math.min(100, n) : n) : obj[k]); }
       else obj[k] = el.value;
+      /* si cambian inicio o plazo del contrato, las fechas de la orden que salieron de ahí se actualizan */
+      if (obj === ct && (k === 'inicio' || k === 'plazo')) {
+        const nuevo = { inicio: ct.inicio || '', fin: finDeContrato(ct) };
+        for (const f of ['inicio', 'fin']) {
+          if (!tr[f] || tr[f] === autoTr[f]) { tr[f] = nuevo[f]; const inp = $(`#tab-body [data-g="t"][data-k="${f}"]`); if (inp) inp.value = tr[f]; }
+          autoTr[f] = nuevo[f];
+        }
+      }
       guardar();
     };
     el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' || el.type === 'date' ? 'change' : 'input', alCambiar);
   });
+  const ponerFP = (t, ayuda) => { ct.formaPago = t; const ta = $('#tab-body [data-k="formaPago"]'); if (ta) ta.value = t; $('#ct-fp-ayuda').textContent = ayuda; guardar(); };
+  const bc = $('#ct-fp-cond'); if (bc) bc.addEventListener('click', () => ponerFP(pr.condiciones.trim(), 'Tomada de las condiciones del presupuesto. Puedes cambiarla aquí.'));
+  const ba = $('#ct-fp-ant'); if (ba) ba.addEventListener('click', () => ponerFP(formaPagoSugerida(ct, tp.total), 'Escrita con el anticipo y el total. Puedes cambiarla aquí.'));
   const monto = $('#ct-monto'), err = $('#ct-monto-err');
   monto.addEventListener('input', () => {
     const r = leerDinero(monto.value);

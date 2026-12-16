@@ -3,7 +3,7 @@
    guardado local y copia de seguridad. */
 'use strict';
 
-const VERSION_APP = '1.12.0 (arreglos de la revisión)';
+const VERSION_APP = '1.13.0 (correcciones de la obra de ejemplo)';
 
 /* Íconos dibujados (la tipografía Lato no incluye ✓ ni ✕) */
 const ICONO_CHECK = '<svg class="ico-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>';
@@ -25,7 +25,7 @@ const TIPOS_TRABAJO = [
   ['mantenimiento', 'Mantenimiento'],
   ['otro', 'Otro']
 ];
-const TIPOS_ESPACIO = ['Sala', 'Cocina', 'Baño', 'Recámara', 'Patio', 'Fachada', 'Local comercial', 'Otro'];
+const TIPOS_ESPACIO = ['Sala', 'Comedor', 'Cocina', 'Baño', 'Recámara', 'Pasillo', 'Patio', 'Fachada', 'Local comercial', 'Otro'];
 const ESTADOS_ESPACIO = [
   ['bueno', 'Buen estado'],
   ['regular', 'Regular'],
@@ -60,6 +60,8 @@ function fecha(iso) {
   const [y, m, d] = iso.slice(0, 10).split('-');
   return `${d}/${m}/${y}`;
 }
+/* La vigencia se captura como fecha (2027-01-15) y se muestra como 15/01/2027. Un texto viejo se deja igual. */
+function fechaVigencia(v) { return /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? fecha(v) : String(v || ''); }
 function normalizar(s) {
   return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 }
@@ -82,9 +84,10 @@ function ponerValor(sel, texto) {
 function textoNumero(v) { return v == null ? '' : String(v); }
 
 /* Aviso breve en la parte inferior. */
-let _toastTimer = null;
+let _toastTimer = null, _toastHora = 0;
 function aviso(texto, tipo = '') {
   const t = $('#toast');
+  _toastHora = Date.now();
   t.textContent = texto;
   t.className = 'show ' + tipo;
   clearTimeout(_toastTimer);
@@ -92,6 +95,13 @@ function aviso(texto, tipo = '') {
 }
 
 /* Ventana de confirmación. Devuelve true si el usuario acepta. */
+/* Al cambiar de pantalla se quita el aviso anterior, salvo el que se acaba de dar
+   (por ejemplo "Concepto duplicado." justo antes de abrir la copia). */
+function quitarAvisoViejo() {
+  const t = $('#toast');
+  if (t && t.className && Date.now() - _toastHora > 900) { clearTimeout(_toastTimer); t.className = ''; }
+}
+
 function confirmar(titulo, mensaje, textoBoton = 'Eliminar', peligro = true) {
   const dlg = $('#dlg');
   $('#dlg-title').textContent = titulo;
@@ -249,6 +259,7 @@ const main = () => $('#main');
 
 async function enrutar() {
   await guardarPendiente();
+  quitarAvisoViejo();
   limpiarVista();
   const partes = (location.hash.replace(/^#\/?/, '') || 'proyectos').split('/');
   const [vista, id, pestana] = partes;
@@ -591,7 +602,7 @@ async function pestanaEspacios(p) {
         <tbody>${filas}</tbody>
         <tfoot><tr><td colspan="2">Total</td><td class="n" data-label="Superficie">${num(total)} m²</td><td></td><td class="n" data-label="Muros">${num(totalMuros)} m²</td><td></td></tr></tfoot>
       </table></div>
-      <p class="note">${AVISO_MEDIDAS} La superficie de muros es bruta: no descuenta puertas ni ventanas.</p>`
+      <p class="note">${AVISO_MEDIDAS} La superficie de muros ya descuenta las puertas y ventanas que se capturaron.</p>`
     : '<div class="empty"><p>Este proyecto aún no tiene espacios.</p></div>'}`;
 
   $$('#tab-body tbody tr').forEach(tr => {
@@ -1050,6 +1061,8 @@ async function iniciar() {
   if (navigator.storage && navigator.storage.persist) {
     navigator.storage.persisted().then(p => { if (!p) navigator.storage.persist(); }).catch(() => {});
   }
+  /* Corrige una sola vez los conceptos de la lista básica vieja (categoría o unidad). Si falla, la app sigue igual. */
+  try { await corregirCatalogoViejo(); } catch (e) { console.warn('Correcciones del catálogo:', e); }
   window.addEventListener('hashchange', enrutar);
   enrutar();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {

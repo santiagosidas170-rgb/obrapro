@@ -285,7 +285,7 @@ async function dibujarReporte(p, avanzar) {
     const lt = pr.aplicarIva ? 'Total (MXN)' : 'Total sin IVA (MXN)', vt = formatoPesos(t.total);
     H.fuente(26, true); ctx().fillStyle = T.tinta; ctx().fillText(lt, xr + 10, H.y + 39); ctx().fillText(vt, xr + wr - 10 - H.medir(vt), H.y + 39);
     H.y += 78;
-    if (pr.vigencia) H.parrafo('Vigencia: ' + pr.vigencia, { px: 22 });
+    if (pr.vigencia) H.parrafo('Vigencia: ' + fechaVigencia(pr.vigencia), { px: 22 });
     if (pr.notas) H.parrafo('Notas: ' + pr.notas, { px: 22 });
     if (pr.condiciones) H.parrafo('Condiciones: ' + pr.condiciones, { px: 22 });
   }
@@ -309,7 +309,7 @@ async function dibujarReporte(p, avanzar) {
     }
   }
   H.y += 14;
-  H.parrafo(AVISO_MEDIDAS + ' La superficie de muros es bruta: no descuenta puertas ni ventanas.', { px: 19, color: T.gris });
+  H.parrafo(AVISO_MEDIDAS + ' La superficie de muros ya descuenta las puertas y ventanas que se capturaron.', { px: 19, color: T.gris });
   await avanzar(0.85);
 
   /* Firmas */
@@ -318,7 +318,7 @@ async function dibujarReporte(p, avanzar) {
     H.cabe(300); H.y += 30;
     const colW = (H.ancho - 100) / 2;
     const bloques = [
-      { img: c.firma, nom: p.responsable || c.empresa || 'Responsable', sub: c.empresa && p.responsable ? c.empresa : '' },
+      { img: c.firma, nom: p.responsable || c.empresa || 'Responsable', sub: c.empresa && p.responsable ? c.empresa : 'Contratista' },
       { img: f && f.img, nom: (f && f.nombre) || p.cliente || 'Cliente', sub: f && f.img ? 'Firmó el ' + fecha(f.fecha) : 'Cliente' }
     ];
     for (let k = 0; k < 2; k++) {
@@ -381,7 +381,7 @@ async function generarPDF(p, avanzar = async () => {}) {
 
 /* ---------- PDF de la lista de materiales o de mano de obra ---------- */
 
-async function generarPDFLista(p, tipo, grupos, totalTxt) {
+async function generarPDFLista(p, tipo, grupos, totalTxt, compras) {
   const c = datosContratista();
   if (document.fonts && document.fonts.load) { try { await Promise.all([document.fonts.load('400 20px Lato'), document.fonts.load('700 20px Lato')]); } catch (e) { /* respaldo */ } }
   const mat = tipo === 'materiales';
@@ -390,8 +390,14 @@ async function generarPDFLista(p, tipo, grupos, totalTxt) {
   H.h2('Proyecto');
   H.filaDato('Proyecto', p.nombre); H.filaDato('Cliente', p.cliente); H.filaDato('Dirección', p.direccion);
   const cols = mat
-    ? [{ t: 'Concepto', f: .38, neg: true }, { t: 'Cantidad', f: .17 }, { t: 'A comprar', f: .2 }, { t: 'Costo', f: .25, ali: 'right' }]
+    ? [{ t: 'Concepto', f: .38, neg: true }, { t: 'Cantidad', f: .17 }, { t: 'Con desperdicio', f: .2 }, { t: 'Costo', f: .25, ali: 'right' }]
     : [{ t: 'Concepto', f: .5, neg: true }, { t: 'Cantidad', f: .25 }, { t: 'Costo', f: .25, ali: 'right' }];
+  if (mat && compras && compras.lista.length) {
+    H.h2('Para comprar');
+    H.tabla([{ t: 'Material', f: .5, neg: true }, { t: 'Comprar', f: .25 }, { t: 'Se necesitan', f: .25, ali: 'right' }],
+      compras.lista.map(m => [{ t: m.nombre, sub: 'Para: ' + m.conceptos.join(', '), neg: true }, `${m.comprar} ${m.unidad || 'pza'}`, num(m.necesario)]));
+    if (compras.sinDesglose.length) H.parrafo(`${compras.sinDesglose.length} concepto(s) no dicen qué material se compra; revisa su cantidad abajo.`, { px: 19, color: T.gris });
+  }
   for (const g of grupos) {
     H.cabe(260); H.h2(g.titulo);
     H.tabla(cols, g.filas.map(f => [{ t: f.descripcion, sub: f.sub, neg: true }, f.cantidadTxt, ...(mat ? [f.comprarTxt] : []), f.costoTxt]),

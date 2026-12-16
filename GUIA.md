@@ -117,3 +117,14 @@ En la pestaña **Reporte** elige arriba cuál quieres:
   - los **pagos recibidos** esa semana (opcional; nunca salen gastos).
 
 Si la semana no está cerrada en Avances, se usan los porcentajes de hoy.
+
+## Correcciones de la obra de ejemplo (versión 1.13.0)
+
+- **Muros:** la superficie de muros ya descuenta las puertas y ventanas que capturas; el reporte y la pestaña Espacios ahora lo dicen así.
+- **Materiales que se compran:** en cada concepto (y en el catálogo) puedes anotar qué se compra, en qué presentación y cuánto rinde, por ejemplo *Pintura vinílica · cubeta 19 L · rinde 60 m²*. La pestaña **Listas** junta los conceptos y te dice **cuántas cubetas, bultos o piezas comprar** (sección *Para comprar en la tienda*), también en el PDF, el texto para WhatsApp y la orden de trabajo. Si un concepto no lo tiene, la lista te avisa. Lo que guardes en el catálogo se copia a los proyectos nuevos.
+- **Varias medidas en un concepto:** en la cantidad puedes tocar las medidas de varios espacios y se suman (por ejemplo, muros de la sala + muros del comedor), o usar **Toda la obra** (muros, muros y plafón, plafón, piso o perímetro). Ya hay botón de **Plafón**. Si escribes la cantidad a mano, deja de estar ligada a las medidas.
+- **Catálogo viejo:** al abrir la app se corrigen una sola vez los conceptos de la lista básica vieja que tenían mal la categoría o la unidad (*Muro divisorio de tablaroca* pasa a Albañilería y las salidas eléctricas e hidráulicas se cuentan por *salida*). Solo cambia lo que sigue igual al original; tus precios y lo que hayas editado no se tocan.
+- **Avances:** *Cargar etapas sugeridas* arma las etapas con las categorías de tus conceptos y cada una **pesa según su costo** en el presupuesto. Cada etapa muestra cuánto pesa y puedes cambiarlo.
+- **Obra:** el gasto se compara con el avance de la obra. Si gastas más rápido de lo que avanza, te avisa (normal si compraste material por adelantado). Al registrar el primer pago te sugiere el anticipo con el % del contrato.
+- **Contrato:** la forma de pago se toma de las condiciones del presupuesto (o la puedes escribir según el anticipo), y las fechas de la orden de trabajo salen del inicio y plazo del contrato.
+- **Detalles:** el tipo de espacio *Comedor* y *Pasillo*; *Duplicar* pone "(copia)" en el nombre; los avisos ya no se quedan al cambiar de pantalla; los botones apagados se ven apagados; las firmas del reporte quedan alineadas; la vigencia sale como fecha (15/01/2027); y "+ desperdicio" no aparece cuando es 0 %.

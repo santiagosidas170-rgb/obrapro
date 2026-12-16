@@ -45,7 +45,7 @@ const SKIP = () => { try { sessionStorage.setItem('obrapro-splash', '1'); } catc
     t.includes('Pintura vinílica') && t.includes('Cable calibre 12') && t.includes('Contacto doble') && t.includes('Concepto sin precios') && !t.includes('Limpieza final'), t);
   check('A. Cantidad a comprar con desperdicio: 10.50 m² (10 + 5 %)', t.includes('10.50 m²') && t.includes('+5 % desperdicio'), t);
   check('A. Cable: 22.00 m (20 + 10 %)', t.includes('22.00 m'));
-  check('A. Piezas se redondean hacia arriba: 7 + 5 % = 7.35 → 8 pzas', t.includes('8.00 pieza') || t.includes('8 pieza') || /Comprar\s*8(\.00)? pieza/.test(t), t);
+  check('A. Piezas se redondean hacia arriba: 7 + 5 % = 7.35 → 8 pzas', t.includes('8.00 pieza') || t.includes('8 pieza') || /Cantidad\s*8(\.00)? pieza/.test(t), t);
   check('A. Costos de material: $1,050.00, $330.00 y $588.00 (7 × $80 × 1.05)', t.includes('$1,050.00') && t.includes('$330.00') && t.includes('$588.00'), t);
   check('A. Total de materiales $1,968.00', (await texto('#ls-total')) === '$1,968.00', await texto('#ls-total'));
   check('A. Avisa del concepto sin precios y de la cantidad estimada', (await texto('#ls-avisos')).includes('1 concepto(s) sin precio') && (await texto('#ls-avisos')).includes('estimada'), await texto('#ls-avisos'));
@@ -80,7 +80,7 @@ const SKIP = () => { try { sessionStorage.setItem('obrapro-splash', '1'); } catc
   await page.click('#ls-copiar'); await page.waitForSelector('#toast:has-text("Lista copiada")');
   const copiado = await page.evaluate(() => navigator.clipboard.readText());
   check('E. "Copiar texto" deja la lista en el portapapeles lista para WhatsApp', copiado.startsWith('LISTA DE MATERIALES - Casa Lista Ñ') && copiado.includes('Cliente: Juan López') && copiado.includes('[Pintura]') &&
-    copiado.includes('• Pintura vinílica') && copiado.includes('Comprar: 10.50 m²') && copiado.includes('TOTAL: $1,968.00') && copiado.includes('sin indirectos'), copiado);
+    copiado.includes('• Pintura vinílica') && copiado.includes('Cantidad: 10.50 m²') && copiado.includes('TOTAL: $1,968.00') && copiado.includes('sin indirectos'), copiado);
   check('E. El texto copiado trae el total y cada subtotal', /Subtotal: \$1,050\.00/.test(copiado) && /Subtotal: \$918\.00/.test(copiado), copiado);
 
   /* PDF */

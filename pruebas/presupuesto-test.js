@@ -94,9 +94,8 @@ const SKIP = () => { try { sessionStorage.setItem('obrapro-splash', '1'); } catc
   await page.click('.cat-item:has-text("Pintura vinílica")'); await page.waitForURL(/#\/partida\//); await page.waitForSelector('#f-cantidad');
   check('D. Los precios del catálogo se copian al concepto (20.00 y 30.00)', (await page.inputValue('#f-precioMaterial')) === '20.00' && (await page.inputValue('#f-precioManoObra')) === '30.00');
   check('D. Sin cantidad avisa que falta', (await txt('#c-aviso')).includes('Falta la cantidad'));
-  await page.selectOption('#f-origen-esp', ids.sala);
-  check('D. Muestra las medidas del espacio para elegir (piso, muros, perímetro)', (await page.locator('.origen-b').count()) === 3 && await page.isVisible('.origen-b:has-text("Muros: 37.50 m²")'));
-  await page.click('.origen-b[data-campo="muros"]');
+  check('D. Muestra las medidas de cada espacio para elegir (piso, plafón, muros, perímetro)', (await page.locator(`.origen-b[data-esp="${ids.sala}"]`).count()) === 4 && await page.isVisible(`.origen-b[data-esp="${ids.sala}"]:has-text("Muros: 37.50 m²")`));
+  await page.click(`.origen-b[data-esp="${ids.sala}"][data-campo="muros"]`);
   check('D. Tomar los muros: cantidad 37.5, unidad m² y tipo Medida', (await page.inputValue('#f-cantidad')) === '37.5' && (await page.inputValue('#f-unidad')) === 'm2' && (await page.getAttribute('.seg-b[data-tipo="medida"]', 'aria-pressed')) === 'true');
   check('D. Pintura: subtotal $1,875.00', (await txt('#c-sub')) === '$1,875.00' && (await txt('#c-mat')) === '$750.00' && (await txt('#c-mo')) === '$1,125.00', await txt('#c-sub'));
   check('D. Muestra la fórmula usada', (await txt('#c-mat-f')).includes('37.50 × $20.00') && (await txt('#c-mo-f')).includes('37.50 × $30.00'), await txt('#c-mat-f'));
@@ -107,7 +106,7 @@ const SKIP = () => { try { sessionStorage.setItem('obrapro-splash', '1'); } catc
   await hashA('#/proyecto/' + ids.p + '/conceptos'); await page.click('#agregar-concepto'); await page.waitForSelector('#dlg-catalogo[open]');
   await page.click('.cat-item:has-text("Piso cerámico")'); await page.waitForURL(/#\/partida\//); await page.waitForSelector('#f-cantidad');
   check('D. El desperdicio sugerido del catálogo se copia (10)', (await page.inputValue('#f-desperdicio')) === '10');
-  await page.selectOption('#f-origen-esp', ids.sala); await page.click('.origen-b[data-campo="piso"]');
+  await page.click(`.origen-b[data-esp="${ids.sala}"][data-campo="piso"]`);
   check('D. Piso cerámico: subtotal $4,480.00 (con 10 % de desperdicio solo en el material)', (await txt('#c-sub')) === '$4,480.00' && (await txt('#c-mat')) === '$3,080.00' && (await txt('#c-mo')) === '$1,400.00', await txt('#c-sub'));
   check('D. La fórmula menciona el desperdicio', (await txt('#c-mat-f')).includes('1 + 10 % de desperdicio'));
   await guardado();
@@ -188,7 +187,7 @@ const SKIP = () => { try { sessionStorage.setItem('obrapro-splash', '1'); } catc
 
   // ---------- H. Duplicar y eliminar ----------
   await page.click('#duplicar'); await page.waitForURL(/#\/partida\//); await wait(400);
-  check('H. Duplicar crea una copia (4 conceptos)', (await bd('partidas')).length === 4);
+  check('H. Duplicar crea una copia (4 conceptos) con "(copia)" en el nombre', (await bd('partidas')).length === 4 && (await page.inputValue('#f-descripcion')).endsWith('(copia)'));
   await page.click('#eliminar-partida'); await page.waitForSelector('#dlg[open]'); await page.click('#dlg-ok'); await page.waitForURL(/conceptos$/); await wait(300);
   check('H. Eliminar quita el concepto (3 quedan)', (await bd('partidas')).length === 3);
 

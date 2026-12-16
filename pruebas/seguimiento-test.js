@@ -99,7 +99,7 @@ const SKIP = () => { try { sessionStorage.setItem('obrapro-splash', '1'); } catc
   r = await texto('#ob-resumen');
   check('E. Cobrado $1,500.00 y por cobrar $1,250.00', r.includes('Cobrado$1,500.00') && r.includes('Por cobrar$1,250.00'), r);
   check('E. Gastado $900.00 y costo directo presupuestado $2,500.00', r.includes('Gastado$900.00') && r.includes('Costo directo presupuestado$2,500.00'), r);
-  check('E. Llevas gastado menos que el costo presupuestado: $1,600.00', r.includes('Llevas gastado menos que el costo presupuestado$1,600.00'), r);
+  check('E. Sin avance capturado no dice que vas bien: 36 % del costo y pide el avance', r.includes('Llevas 36 % del costo presupuestado') && r.includes('Avances') && !r.includes('Llevas gastado menos'), r);
   check('E. Utilidad a la fecha $600.00', r.includes('(cobrado − gastado)$600.00'), r);
   check('E. Barra de avance de cobro (54.55 %)', r.includes('54.55 % del presupuesto'), r);
   await page.screenshot({ path: SALIDA + '/o-1-obra.png', fullPage: true });

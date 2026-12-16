@@ -13,7 +13,7 @@ const AYUDA_TIPO = {
   estimada: 'Un cálculo aproximado. Confírmala antes de presentar el presupuesto.',
   confirmada: 'Verificada en obra o aceptada por el cliente.'
 };
-const ORIGENES = { piso: ['Piso', 'm2'], muros: ['Muros', 'm2'], perimetro: ['Perímetro', 'm'] };
+const ORIGENES = { piso: ['Piso', 'm2'], plafon: ['Plafón', 'm2'], muros: ['Muros', 'm2'], perimetro: ['Perímetro', 'm'] };
 
 /* Conceptos de arranque: solo nombres, categorías y unidades. SIN precios. */
 const CONCEPTOS_BASICOS = [
@@ -171,7 +171,8 @@ async function crearPartida(proyectoId, c) {
     descripcion: c ? c.descripcion : '', categoria: c ? c.categoria : 'Otros', unidad: c ? c.unidad : 'm2',
     cantidad: null, tipoCantidad: 'estimada', origen: null,
     precioMaterial: c ? c.precioMaterial : null, precioManoObra: c ? c.precioManoObra : null,
-    desperdicio: c && c.desperdicio != null ? c.desperdicio : 0, notas: '', creado: ahora(), actualizado: ahora()
+    desperdicio: c && c.desperdicio != null ? c.desperdicio : 0, compras: c ? copiarCompras(c.compras) : [],
+    notas: '', creado: ahora(), actualizado: ahora()
   };
   await dbGuardar('partidas', pt);
   return pt;
@@ -179,22 +180,115 @@ async function crearPartida(proyectoId, c) {
 
 async function desvincularPartidas(espacioId) {
   for (const pt of await dbTodos('partidas')) {
-    if (pt.espacioId === espacioId) { pt.espacioId = null; await dbGuardar('partidas', pt); }
-    if (pt.origen && pt.origen.espacioId === espacioId) { pt.origen = null; if (pt.tipoCantidad === 'medida') pt.tipoCantidad = 'estimada'; await dbGuardar('partidas', pt); }
+    let cambio = false;
+    if (pt.espacioId === espacioId) { pt.espacioId = null; cambio = true; }
+    const f = fuentesPartida(pt);
+    if (f.some(x => x.espacioId === espacioId)) {
+      const resto = f.filter(x => x.espacioId !== espacioId);
+      ponerFuentes(pt, resto);
+      if (!resto.length && pt.tipoCantidad === 'medida') pt.tipoCantidad = 'estimada';
+      cambio = true;
+    }
+    if (cambio) await dbGuardar('partidas', pt);
   }
 }
 
-/* Valor actual de una medida de un espacio (m o m²), redondeado a 2 decimales. */
-function valorOrigen(espacio, campo) {
-  if (!espacio) return null;
-  const c = calcularEspacio(espacio);
-  const v = campo === 'piso' ? c.superficie : campo === 'muros' ? c.muros : c.perimetro;
-  return v == null ? null : redondear2(v);
+/* Guarda las medidas de donde sale la cantidad. Con una sola se usa el formato de siempre ("origen")
+   para que los datos viejos y los nuevos se lean igual; con varias se guardan en "origenes". */
+function ponerFuentes(pt, lista) {
+  const l = (lista || []).map(x => ({ espacioId: x.espacioId, campo: x.campo }));
+  pt.origen = l.length === 1 ? l[0] : null;
+  pt.origenes = l.length > 1 ? l : null;
 }
+
+/* Valor actual de una medida de un espacio (m o m²), redondeado a 2 decimales. */
+function valorOrigen(espacio, campo) { return valorCampoEspacio(espacio, campo); }
 function origenDesactualizado(pt, espacios) {
-  if (!pt.origen) return false;
-  const v = valorOrigen(espacios.find(e => e.id === pt.origen.espacioId), pt.origen.campo);
+  const f = fuentesPartida(pt);
+  if (!f.length) return false;
+  const v = cantidadDeFuentes(f, espacios);
   return v == null || v !== pt.cantidad;
+}
+
+/* ---------- Materiales que se compran (lista de compras en cubetas, hojas, piezas) ---------- */
+
+function copiarCompras(l) {
+  return (Array.isArray(l) ? l : []).filter(c => c && (String(c.nombre || '').trim() || c.rinde > 0))
+    .map(c => ({ nombre: String(c.nombre || '').trim(), unidad: String(c.unidad || '').trim(), rinde: c.rinde > 0 ? Number(c.rinde) : null }));
+}
+
+/* Editor de los materiales de un concepto. Devuelve una función para volver a dibujarlo
+   (por ejemplo, cuando cambia la unidad del concepto). */
+function editorCompras(cont, obj, unidadConcepto, alCambiar) {
+  if (!Array.isArray(obj.compras)) obj.compras = [];
+  const pintar = () => {
+    const u = unidadTxt(unidadConcepto());
+    cont.innerHTML = `
+      <p class="muted small">Para que la lista de compras salga en lo que pides en la tienda. Escribe qué material compras y cuánto
+        del concepto alcanza a cubrir cada unidad: si una cubeta te alcanza para 60 ${esc(u)}, escribe 60. Se calcula con la cantidad
+        más el desperdicio y se redondea hacia arriba.</p>
+      ${obj.compras.map((c, i) => `<div class="compra-fila" data-i="${i}">
+        <label class="field"><span>Material</span><input data-k="nombre" autocomplete="off" maxlength="80" placeholder="Ej. Pintura vinílica" value="${esc(c.nombre || '')}"></label>
+        <label class="field"><span>Se compra por</span><input data-k="unidad" autocomplete="off" maxlength="40" placeholder="Ej. cubeta de 19 L" value="${esc(c.unidad || '')}"></label>
+        <label class="field"><span>Cada una rinde <em class="unit-tag">${esc(u)}</em></span><input data-k="rinde" inputmode="decimal" autocomplete="off" placeholder="0" value="${c.rinde == null ? '' : esc(c.rinde)}"><small class="err"></small></label>
+        <button type="button" class="btn ghost compra-quitar" aria-label="Quitar este material">Quitar</button>
+      </div>`).join('')}
+      <button type="button" class="btn" data-agregar-compra>+ Agregar material</button>`;
+    cont.querySelectorAll('.compra-fila').forEach(fila => {
+      const c = obj.compras[+fila.dataset.i];
+      fila.querySelectorAll('input').forEach(inp => inp.addEventListener('input', () => {
+        const k = inp.dataset.k;
+        if (k === 'rinde') {
+          const r = leerCantidad(inp.value), err = inp.parentElement.querySelector('.err');
+          const msg = r.error || (!r.vacio && !(r.valor > 0) ? 'Debe ser mayor que cero.' : '');
+          inp.classList.toggle('invalid', !!msg); err.textContent = msg;
+          if (msg) return;
+          c.rinde = r.vacio ? null : r.valor;
+        } else c[k] = inp.value.trim();
+        alCambiar();
+      }));
+      fila.querySelector('.compra-quitar').addEventListener('click', () => { obj.compras.splice(+fila.dataset.i, 1); pintar(); alCambiar(); });
+    });
+    cont.querySelector('[data-agregar-compra]').addEventListener('click', () => {
+      obj.compras.push({ nombre: '', unidad: '', rinde: null }); pintar();
+      const ins = cont.querySelectorAll('.compra-fila input[data-k="nombre"]'); if (ins.length) ins[ins.length - 1].focus();
+    });
+  };
+  pintar();
+  return pintar;
+}
+
+/* ---------- Correcciones a catálogos guardados con la lista básica vieja ----------
+   En la versión 1.12 se corrigieron categorías y unidades de la lista básica, pero los catálogos
+   ya guardados conservaban lo viejo. Solo se cambia un concepto si tiene exactamente el nombre de la
+   lista básica Y todavía el valor viejo (así no se toca lo que tú hayas cambiado). Precios, cantidades
+   e importes no cambian. Se hace una sola vez. */
+const CORRECCIONES_CATALOGO = [
+  ['Muro divisorio de tablaroca', 'categoria', 'Plafones', 'Albañilería'],
+  ['Salida de contacto o apagador', 'unidad', 'pza', 'salida'],
+  ['Salida de luminaria', 'unidad', 'pza', 'salida'],
+  ['Salida hidráulica', 'unidad', 'pza', 'salida'],
+  ['Salida sanitaria o drenaje', 'unidad', 'pza', 'salida']
+];
+const VERSION_CORRECCIONES = 1;
+function corregirRegistro(r) {
+  let cambio = false;
+  for (const [nombre, campo, viejo, nuevo] of CORRECCIONES_CATALOGO) {
+    if (normalizar(r.descripcion) === normalizar(nombre) && r[campo] === viejo) { r[campo] = nuevo; cambio = true; }
+  }
+  return cambio;
+}
+async function corregirCatalogoViejo() {
+  if ((ajustes.correccionesCatalogo || 0) >= VERSION_CORRECCIONES) return 0;
+  let n = 0;
+  for (const tabla of ['catalogo', 'partidas']) {
+    for (const r of await dbTodos(tabla)) {
+      if (corregirRegistro(r)) { r.actualizado = ahora(); await dbGuardar(tabla, r); n++; }
+    }
+  }
+  ajustes.correccionesCatalogo = VERSION_CORRECCIONES;
+  await guardarAjustes();
+  return n;
 }
 
 /* ---------- Catálogo ---------- */
@@ -270,6 +364,7 @@ async function vistaConcepto(id) {
         ${campoNum('desperdicio', 'Desperdicio sugerido (opcional)', c.desperdicio, '%')}
       </div>
       <p class="muted small">Déjalos vacíos si todavía no sabes el precio. El desperdicio se aplica solo al material.</p>
+      <fieldset class="compras"><legend>Materiales que se compran (opcional)</legend><div id="compras-body"></div></fieldset>
     </form>
     <div class="actions danger-zone" id="zona-eliminar"${nuevo ? ' hidden' : ''}><button class="btn danger-outline" id="eliminar">Eliminar concepto</button></div>`;
 
@@ -285,7 +380,8 @@ async function vistaConcepto(id) {
   $('#f-descripcion').addEventListener('input', e => { c.descripcion = e.target.value.trim(); $('#titulo').textContent = c.descripcion || 'Nuevo concepto'; mostrarError('descripcion', ''); guardar(); });
   $('#f-descripcion').addEventListener('change', () => { if (!c.descripcion) mostrarError('descripcion', 'Escribe el nombre del concepto.'); });
   $('#f-categoria').addEventListener('change', e => { c.categoria = e.target.value; guardar(); });
-  $('#f-unidad').addEventListener('change', e => { c.unidad = e.target.value; guardar(); });
+  const pintarComprasCat = editorCompras($('#compras-body'), c, () => c.unidad, guardar);
+  $('#f-unidad').addEventListener('change', e => { c.unidad = e.target.value; pintarComprasCat(); guardar(); });
   enlazarCampo('precioMaterial', leerDinero, v => { c.precioMaterial = v; }, { formatear: dineroTxt, alCambiar: guardar });
   enlazarCampo('precioManoObra', leerDinero, v => { c.precioManoObra = v; }, { formatear: dineroTxt, alCambiar: guardar });
   enlazarCampo('desperdicio', leerPorcentaje, v => { c.desperdicio = v; }, { alCambiar: guardar });
@@ -451,6 +547,7 @@ async function vistaPartida(id) {
           <p class="muted small">Los precios los capturas tú. Déjalos vacíos si todavía no los sabes.</p>
           ${campoTexto('notas', 'Notas (opcional)', pt.notas, 2)}
         </fieldset>
+        <fieldset class="compras"><legend>Materiales que se compran (opcional)</legend><div id="compras-body"></div></fieldset>
         <div class="actions danger-zone">
           <button type="button" class="btn danger-outline" id="eliminar-partida">Eliminar concepto</button>
         </div>
@@ -489,42 +586,75 @@ async function vistaPartida(id) {
     $$('.seg-b').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tipo === pt.tipoCantidad)));
     $('#ayuda-tipo').textContent = AYUDA_TIPO[pt.tipoCantidad];
   };
-  /* Espacio cuyas medidas se muestran para elegir la cantidad (no cambia nada hasta tocar una medida). */
+  /* La cantidad se puede tomar de una o varias medidas (se suman): muros de la sala + muros del comedor,
+     o muros y plafón de toda la obra. Solo se suman medidas de la misma unidad (m² con m², m con m). */
   const conMedidas = espacios.filter(e => Object.keys(ORIGENES).some(k => valorOrigen(e, k) != null));
-  let espOrigen = pt.origen ? pt.origen.espacioId : (conMedidas.find(e => e.id === pt.espacioId) ? pt.espacioId : '');
-  const tomarMedida = (espacio, campo) => {
-    pt.origen = { espacioId: espacio.id, campo };
-    pt.cantidad = valorOrigen(espacio, campo); pt.unidad = ORIGENES[campo][1]; pt.tipoCantidad = 'medida';
-    if (!pt.espacioId) { pt.espacioId = espacio.id; $('#f-espacio').value = espacio.id; }
-    $('#f-cantidad').value = String(pt.cantidad); $('#f-unidad').value = pt.unidad; mostrarError('cantidad', '');
-    espOrigen = espacio.id; pintarTipo(); pintarOrigen(); recalcular(); guardar();
+  const nombreDe = id => { const e = espacios.find(x => x.id === id); return e ? e.nombre || 'Sin nombre' : 'un espacio que ya no existe'; };
+  let pintarCompras = () => {};
+  const aplicarFuentes = (lista, msg) => {
+    ponerFuentes(pt, lista);
+    if (lista.length) {
+      pt.cantidad = cantidadDeFuentes(lista, espacios); pt.unidad = ORIGENES[lista[0].campo][1]; pt.tipoCantidad = 'medida';
+      const ids = Array.from(new Set(lista.map(x => x.espacioId)));
+      if (ids.length === 1 && !pt.espacioId) pt.espacioId = ids[0];
+      if (ids.length > 1) pt.espacioId = null;                     /* varias áreas: es de toda la obra */
+      $('#f-espacio').value = pt.espacioId || '';
+      $('#f-cantidad').value = pt.cantidad == null ? '' : String(pt.cantidad); $('#f-unidad').value = pt.unidad;
+    } else if (pt.tipoCantidad === 'medida') pt.tipoCantidad = 'estimada';
+    mostrarError('cantidad', '');
+    if (msg) aviso(msg);
+    pintarTipo(); pintarOrigen(); pintarCompras(); recalcular(); guardar();
   };
+  const alternar = (espacioId, campo) => {
+    let l = fuentesPartida(pt).map(x => ({ espacioId: x.espacioId, campo: x.campo })), msg = '';
+    const i = l.findIndex(x => x.espacioId === espacioId && x.campo === campo);
+    if (i >= 0) l.splice(i, 1);
+    else {
+      const u = ORIGENES[campo][1];
+      if (l.length && ORIGENES[l[0].campo][1] !== u) { l = []; msg = u === 'm' ? 'Cambié a metros lineales: no se suman con m².' : 'Cambié a m²: no se suman con metros lineales.'; }
+      l.push({ espacioId, campo });
+    }
+    aplicarFuentes(l, msg);
+  };
+  const deTodos = campos => conMedidas.flatMap(e => campos.filter(k => valorOrigen(e, k) != null).map(k => ({ espacioId: e.id, campo: k })));
+  const sumaDe = l => l.reduce((a, x) => a + (valorOrigen(espacios.find(e => e.id === x.espacioId), x.campo) || 0), 0);
   const pintarOrigen = () => {
     const cont = $('#origen');
-    if (!conMedidas.length) { cont.innerHTML = '<p class="muted small">Cuando captures las medidas de un espacio podrás tomar de ahí la cantidad (piso, muros o perímetro).</p>'; return; }
-    const esp = espacios.find(e => e.id === espOrigen);
-    let html = `<div class="field"><span>Tomar la cantidad de las medidas de un espacio</span>
-      <select id="f-origen-esp"><option value="">Elige un espacio…</option>${conMedidas.map(e => `<option value="${e.id}"${e.id === espOrigen ? ' selected' : ''}>${esc(e.nombre || 'Sin nombre')}</option>`).join('')}</select></div>`;
-    if (esp) {
-      html += `<div class="origen-btns">${Object.entries(ORIGENES).map(([k, [t, u]]) => {
-        const v = valorOrigen(esp, k);
-        return v == null ? '' : `<button type="button" class="btn origen-b" data-campo="${k}" aria-pressed="${!!(pt.origen && pt.origen.espacioId === esp.id && pt.origen.campo === k)}">${t}: ${num(v)} ${unidadTxt(u)}</button>`;
+    if (!conMedidas.length) { cont.innerHTML = '<p class="muted small">Cuando captures las medidas de un espacio podrás tomar de ahí la cantidad (piso, plafón, muros o perímetro).</p>'; return; }
+    const fs = fuentesPartida(pt);
+    const on = (id, k) => fs.some(x => x.espacioId === id && x.campo === k);
+    const atajos = [[['muros'], 'Muros'], [['muros', 'plafon'], 'Muros y plafón'], [['plafon'], 'Plafón'], [['piso'], 'Piso'], [['perimetro'], 'Perímetro']]
+      .map(([ks, t]) => { const l = deTodos(ks); return l.length > 1 ? { ks, t, l } : null; }).filter(Boolean);
+    let html = `<div class="field"><span>Tomar la cantidad de las medidas</span>
+      <small class="muted">Toca una o varias medidas y se suman. Por ejemplo, los muros de la sala y los del comedor.</small></div>`;
+    if (atajos.length) {
+      html += `<div class="origen-todos"><span class="small muted">Toda la obra:</span> ${atajos.map((a, i) => {
+        const u = ORIGENES[a.ks[0]][1];
+        return `<button type="button" class="btn chip" data-todos="${i}">${esc(a.t)}: ${num(sumaDe(a.l))} ${unidadTxt(u)}</button>`;
       }).join('')}</div>`;
     }
-    if (pt.origen) {
-      const e = espacios.find(x => x.id === pt.origen.espacioId), v = valorOrigen(e, pt.origen.campo);
-      html += `<p class="small muted">Tomada de ${esc(e ? e.nombre || 'Sin nombre' : 'un espacio que ya no existe')} · ${esc(ORIGENES[pt.origen.campo][0].toLowerCase())}.</p>`;
+    html += conMedidas.map(e => `<div class="origen-esp"><strong>${esc(e.nombre || 'Sin nombre')}</strong>
+      <div class="origen-btns">${Object.entries(ORIGENES).map(([k, [t, u]]) => {
+        const v = valorOrigen(e, k);
+        return v == null ? '' : `<button type="button" class="btn origen-b" data-esp="${e.id}" data-campo="${k}" aria-pressed="${on(e.id, k)}">${t}: ${num(v)} ${unidadTxt(u)}</button>`;
+      }).join('')}</div></div>`).join('');
+    if (fs.length) {
+      const partes = fs.map(x => `${nombreDe(x.espacioId)} · ${ORIGENES[x.campo][0].toLowerCase()}${valorOrigen(espacios.find(e => e.id === x.espacioId), x.campo) == null ? '' : ' ' + num(valorOrigen(espacios.find(e => e.id === x.espacioId), x.campo))}`);
+      const total = cantidadDeFuentes(fs, espacios);
+      html += `<p class="small muted" id="origen-suma">${fs.length > 1 ? 'Suma: ' : 'Tomada de '}${esc(partes.join(' + '))}${fs.length > 1 && total != null ? ` = ${num(total)} ${esc(unidadTxt(ORIGENES[fs[0].campo][1]))}` : ''}.
+        <button type="button" class="btn ghost" id="quitar-origen">Quitar medidas</button></p>`;
       if (origenDesactualizado(pt, espacios)) {
-        html += `<p class="warn">${v == null ? 'Esa medida ya no está disponible.' : `La medida del espacio cambió a ${num(v)}.`}
-          ${v == null ? '' : '<button type="button" class="btn" id="actualizar-origen">Actualizar cantidad</button>'}</p>`;
+        html += `<p class="warn">${total == null ? 'Una de esas medidas ya no está disponible.' : `Las medidas cambiaron: ahora suman ${num(total)}.`}
+          ${total == null ? '' : '<button type="button" class="btn" id="actualizar-origen">Actualizar cantidad</button>'}</p>`;
       }
     }
     cont.innerHTML = html;
-    $('#f-origen-esp').addEventListener('change', e => { espOrigen = e.target.value; pintarOrigen(); });
-    $$('.origen-b', cont).forEach(b => b.addEventListener('click', () => tomarMedida(esp, b.dataset.campo)));
+    $$('.origen-b', cont).forEach(b => b.addEventListener('click', () => alternar(b.dataset.esp, b.dataset.campo)));
+    $$('[data-todos]', cont).forEach(b => b.addEventListener('click', () => aplicarFuentes(atajos[+b.dataset.todos].l)));
+    const q = $('#quitar-origen'); if (q) q.addEventListener('click', () => aplicarFuentes([]));
     const act = $('#actualizar-origen');
     if (act) act.addEventListener('click', () => {
-      const e = espacios.find(x => x.id === pt.origen.espacioId); pt.cantidad = valorOrigen(e, pt.origen.campo);
+      pt.cantidad = cantidadDeFuentes(fuentesPartida(pt), espacios);
       $('#f-cantidad').value = String(pt.cantidad); pintarOrigen(); recalcular(); guardar();
     });
   };
@@ -533,11 +663,12 @@ async function vistaPartida(id) {
   $('#f-descripcion').addEventListener('change', () => { if (!pt.descripcion) mostrarError('descripcion', 'Escribe el nombre del concepto.'); });
   $('#f-categoria').addEventListener('change', e => { pt.categoria = e.target.value; guardar(); });
   $('#f-espacio').addEventListener('change', e => { pt.espacioId = e.target.value || null; guardar(); });
-  $('#f-unidad').addEventListener('change', e => { pt.unidad = e.target.value; recalcular(); guardar(); });
+  $('#f-unidad').addEventListener('change', e => { pt.unidad = e.target.value; pintarCompras(); recalcular(); guardar(); });
   enlazarCampo('cantidad', leerCantidad, v => {
     pt.cantidad = v;
-    if (pt.origen && v !== valorOrigen(espacios.find(e => e.id === pt.origen.espacioId), pt.origen.campo)) {   /* se escribió a mano: ya no es "medida" */
-      pt.origen = null; if (pt.tipoCantidad === 'medida') pt.tipoCantidad = 'estimada'; pintarTipo(); pintarOrigen();
+    const fs = fuentesPartida(pt);
+    if (fs.length && v !== cantidadDeFuentes(fs, espacios)) {   /* se escribió a mano: ya no es "medida" */
+      ponerFuentes(pt, []); if (pt.tipoCantidad === 'medida') pt.tipoCantidad = 'estimada'; pintarTipo(); pintarOrigen();
     }
   }, { formatear: v => String(v), alCambiar: () => { recalcular(); guardar(); } });
   enlazarCampo('precioMaterial', leerDinero, v => { pt.precioMaterial = v; }, { formatear: dineroTxt, alCambiar: () => { recalcular(); guardar(); } });
@@ -545,7 +676,7 @@ async function vistaPartida(id) {
   enlazarCampo('desperdicio', leerPorcentaje, v => { pt.desperdicio = v == null ? 0 : v; }, { alCambiar: () => { recalcular(); guardar(); } });
   $('#f-notas').addEventListener('input', e => { pt.notas = e.target.value; guardar(); });
   $$('.seg-b').forEach(b => b.addEventListener('click', () => {
-    if (b.dataset.tipo === 'medida' && !pt.origen) { aviso('Una cantidad "Medida" se toma de un espacio. Elige un espacio y toca su medida.', 'error'); return; }
+    if (b.dataset.tipo === 'medida' && !fuentesPartida(pt).length) { aviso('Una cantidad "Medida" se toma de las medidas de los espacios. Toca una medida abajo.', 'error'); return; }
     pt.tipoCantidad = b.dataset.tipo; pintarTipo(); guardar();
   }));
 
@@ -553,9 +684,9 @@ async function vistaPartida(id) {
     if (!pt.descripcion) { aviso('Escribe primero la descripción del concepto.', 'error'); return; }
     const todos = await dbTodos('catalogo');
     const igual = todos.find(c => normalizar(c.descripcion) === normalizar(pt.descripcion));
-    const datos = { descripcion: pt.descripcion, categoria: pt.categoria, unidad: pt.unidad, precioMaterial: pt.precioMaterial, precioManoObra: pt.precioManoObra, desperdicio: pt.desperdicio || null };
+    const datos = { descripcion: pt.descripcion, categoria: pt.categoria, unidad: pt.unidad, precioMaterial: pt.precioMaterial, precioManoObra: pt.precioManoObra, desperdicio: pt.desperdicio || null, compras: copiarCompras(pt.compras) };
     if (igual) {
-      if (!await confirmar('Actualizar catálogo', `Ya existe "${igual.descripcion}" en tu catálogo. ¿Actualizar sus precios con los de este concepto?`, 'Actualizar', false)) return;
+      if (!await confirmar('Actualizar catálogo', `Ya existe "${igual.descripcion}" en tu catálogo. ¿Actualizar sus precios y materiales con los de este concepto?`, 'Actualizar', false)) return;
       await dbGuardar('catalogo', Object.assign(igual, datos, { actualizado: ahora() }));
       aviso('Catálogo actualizado.');
     } else {
@@ -565,7 +696,7 @@ async function vistaPartida(id) {
   });
   $('#duplicar').addEventListener('click', async () => {
     await guardarPendiente();
-    const copia = Object.assign({}, pt, { id: nuevoId(), creado: ahora(), actualizado: ahora() });
+    const copia = Object.assign({}, pt, { id: nuevoId(), descripcion: (pt.descripcion || 'Concepto') + ' (copia)', compras: copiarCompras(pt.compras), creado: ahora(), actualizado: ahora() });
     await dbGuardar('partidas', copia);
     aviso('Concepto duplicado.');
     location.hash = '#/partida/' + copia.id;
@@ -578,6 +709,7 @@ async function vistaPartida(id) {
     location.hash = `#/proyecto/${pt.proyectoId}/conceptos`;
   });
 
+  pintarCompras = editorCompras($('#compras-body'), pt, () => pt.unidad, guardar);
   pintarTipo(); pintarOrigen(); recalcular();
   if (!pt.descripcion) $('#f-descripcion').focus();
 }
